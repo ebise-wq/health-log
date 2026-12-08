@@ -2,7 +2,7 @@
    When you change anything here, bump VERSION below AND the cache name at the
    top of sw.js. The version in the corner is how you check a new build loaded. */
 
-var VERSION = "v1.33.0";
+var VERSION = "v1.34.0";
 var STORE_KEY = "sr-daily-log-v1";
 var STORE_VERSION = 3;
 
@@ -449,8 +449,11 @@ var state = {
   retired: {},
   pay: { on: true, win: 0.20, pacing1: 0.25, pacing0: 0.50, start: 0 },
   home: { scores: true, chart: true, pacing: true, done: true, pot: true, backup: true,
-          chartStyle: "rows" },
+          funcap: true, chartStyle: "rows" },
   purchases: [],
+  /* FUNCAP27 questionnaires, finished and in progress. See the funcap section. */
+  funcap: [],
+  funcapId: null,
   /* An imported episode log (or null) and changes added here. */
   episodeLog: { file: null, changes: [] }
 };
@@ -490,8 +493,9 @@ function loadStore() {
       parsed.pay || {});
     state.purchases = parsed.purchases || [];
     state.episodeLog = Object.assign({ file: null, changes: [] }, parsed.episodeLog || {});
+    state.funcap = parsed.funcap || [];
     state.home = Object.assign({ scores: true, chart: true, pacing: true, done: true,
-      pot: true, backup: true, chartStyle: "rows" }, parsed.home || {});
+      pot: true, backup: true, funcap: true, chartStyle: "rows" }, parsed.home || {});
     rebuildItems();
   } catch (e) {
     state.storeOk = false;
@@ -507,7 +511,8 @@ function saveNow() {
       version: STORE_VERSION, days: state.days, baselines: state.baselines,
       lastBackupAt: state.lastBackupAt, chartKeys: state.chartKeys,
       hidden: state.hidden, custom: state.custom, retired: state.retired, pay: state.pay,
-      purchases: state.purchases, home: state.home, episodeLog: state.episodeLog
+      purchases: state.purchases, home: state.home, episodeLog: state.episodeLog,
+      funcap: state.funcap
     }));
     if (!state.storeOk) { state.storeOk = true; state.storeMsg = ""; renderBanner(); }
     flash("Saved");
@@ -2295,13 +2300,31 @@ function pacingRow() {
   return el("div", { class: "grid-wrap" }, [grid]);
 }
 
+/* A backup counts as overdue after this many days. From then on Home shows a
+   card with a one-tap download, not only the dim line at the foot. */
+var BACKUP_NUDGE_DAYS = 7;
+
 /* When the last JSON backup was, in words, and whether it is overdue. */
 function backupAge() {
   var last = state.lastBackupAt;
-  if (!last) return { text: "never", stale: true };
+  if (!last) return { text: "never", stale: true, days: null };
   var days = Math.floor((Date.now() - new Date(last).getTime()) / 86400000);
   return { text: days === 0 ? "today" : days === 1 ? "yesterday" : days + " days ago",
-    stale: days >= 14 };
+    stale: days >= BACKUP_NUDGE_DAYS, days: days };
+}
+
+/* The card on Home once a backup is overdue. Nothing to back up, no card. */
+function backupNudge() {
+  var age = backupAge();
+  if (!age.stale || !Object.keys(state.days).length) return null;
+  return dueCard("Back up your log",
+    age.days === null ? "No backup made on this phone yet" : "Last backup " + age.text,
+    function () { state.tab = "history"; render(); },
+    el("button", { class: "card-quick", type: "button", text: "Download backup now",
+      onclick: function () {
+        if (makeBackup()) { render(true); flash("Backup downloaded"); }
+        else { state.tab = "history"; render(); flash("Download failed"); }
+      }}));
 }
 
 function backupLine() {
@@ -2374,6 +2397,11 @@ function homeScreen() {
   if (new Date().getHours() < 15) due.reverse();
   due.forEach(function (c) { wrap.appendChild(c); });
   later.forEach(function (c) { wrap.appendChild(c); });
+
+  /* Jobs that come round every so often, not every day: they only show up
+     once they are due, under the daily ones. */
+  if (state.home.funcap) { var fc = funcapCard(); if (fc) wrap.appendChild(fc); }
+  if (state.home.backup) { var bk = backupNudge(); if (bk) wrap.appendChild(bk); }
 
   /* Something done well: a plus and a line to write on, one row.
 
@@ -2822,6 +2850,7 @@ var HOME_BLOCKS = [
   { key: "pacing", label: "Pacing row and streak" },
   { key: "done", label: "Logged today" },
   { key: "pot", label: "In the pot" },
+  { key: "funcap", label: "FUNCAP reminder" },
   { key: "backup", label: "Backup reminder" }
 ];
 
@@ -3138,7 +3167,7 @@ function backupJson() {
     app: "daily-log", version: STORE_VERSION, exportedAt: new Date().toISOString(),
     baselines: state.baselines, hidden: state.hidden, custom: state.custom,
     retired: state.retired, pay: state.pay, purchases: state.purchases,
-    episodeLog: state.episodeLog,
+    episodeLog: state.episodeLog, funcap: state.funcap,
     home: state.home, days: state.days
   }, null, 2);
 }
@@ -3186,7 +3215,30 @@ function backupCsv() {
       rows.push([d, "Episode: " + f.label + (f.unit ? " (" + f.unit + ")" : ""), "Episode", ep[f.key], ""]);
     });
   });
+  /* Finished FUNCAPs: the total, each domain, and each answer, on the day it was done. */
+  funcapDone().forEach(function (r) {
+    var sc = funcapScores(r);
+    if (sc.total !== null) rows.push([r.date, "FUNCAP27 total", "FUNCAP", sc.total.toFixed(2), ""]);
+    FUNCAP_DOMAINS.forEach(function (d) {
+      if (sc.domains[d.key] !== null) {
+        rows.push([r.date, "FUNCAP27 " + d.key + " " + d.name, "FUNCAP", sc.domains[d.key].toFixed(2), ""]);
+      }
+      d.items.forEach(function (it) {
+        if (typeof r.a[it[0]] === "number") {
+          rows.push([r.date, "FUNCAP27 item " + it[0] + ": " + it[1], "FUNCAP", r.a[it[0]], ""]);
+        }
+      });
+    });
+  });
   return rows.map(function (r) { return r.map(csvCell).join(","); }).join("\n");
+}
+
+/* The JSON download, and the date it happened. Home and History share it. */
+function makeBackup() {
+  if (!download("daily-log-" + today() + ".json", backupJson(), "application/json")) return false;
+  state.lastBackupAt = new Date().toISOString();
+  saveNow();
+  return true;
 }
 
 function download(name, text, type) {
@@ -3240,6 +3292,14 @@ function restore(parsed) {
     (state.episodeLog.changes || []).forEach(function (c) { seen[c.id] = true; });
     (parsed.episodeLog.changes || []).forEach(function (c) {
       if (!seen[c.id]) state.episodeLog.changes = (state.episodeLog.changes || []).concat([c]);
+    });
+  }
+  /* FUNCAP records merge by id; the newer copy of the same one wins. */
+  if (parsed.funcap) {
+    parsed.funcap.forEach(function (x) {
+      var i = (state.funcap || []).map(function (y) { return y.id; }).indexOf(x.id);
+      if (i < 0) state.funcap.push(x);
+      else if ((x.updatedAt || "") > (state.funcap[i].updatedAt || "")) state.funcap[i] = x;
     });
   }
   rebuildItems();
@@ -3321,9 +3381,7 @@ function historyScreen() {
   wrap.appendChild(el("div", { class: "bk-line" }, [
     ageEl,
     el("button", { class: "btn raised bk-btn", type: "button", text: "Back up", onclick: function () {
-      if (download("daily-log-" + today() + ".json", backupJson(), "application/json")) {
-        state.lastBackupAt = new Date().toISOString();
-        saveNow();
+      if (makeBackup()) {
         ageEl.textContent = "Last backup: today";
         ageEl.classList.remove("stale");
         say("JSON file downloaded.");
@@ -3335,6 +3393,7 @@ function historyScreen() {
   ]));
   wrap.appendChild(more);
   wrap.appendChild(msg);
+  wrap.appendChild(funcapHistoryLine());
 
   wrap.appendChild(el("div", { class: "hint",
     text: dates.length + (dates.length === 1 ? " day logged" : " days logged") }));
@@ -4217,6 +4276,346 @@ function epActions(wrap, file) {
   }
 }
 
+/* ---------- FUNCAP ---------- */
+
+/* FUNCAP27, the short form of the FUNCAP questionnaire on functional capacity
+   in ME/CFS (Sommerfelt et al., J Clin Med 2024;13:3486, doi
+   10.3390/jcm13123486). Wording is copied from the authors' English form,
+   FUNCAP27-Eng.pdf on funcap.no, and must stay word for word: change nothing
+   here without checking it against that file.
+
+   Every item is scored 0 to 6, higher is better. A domain's score is the mean
+   of its items, and the total is the mean of the eight domain scores, as in
+   the paper ("total scores (mean of A to H sub-scores)").
+
+   It is meant to be done every couple of months, not daily, so Home only
+   shows it once it is due. */
+var FUNCAP_EVERY_MONTHS = 2;
+
+var FUNCAP_INTRO = [
+  "This questionnaire evaluates your functional capacity for a range of activities. No days are the same. " +
+  "Base your response on an average day during the last month – not the worst nor the best. " +
+  "If a question concerns an activity that you have not performed, such as showering while seated because " +
+  "you always shower standing up, then score as you think this activity would have affected you.",
+  "Items described include necessary activities to perform them. Example: “Going to a shop for groceries” " +
+  "includes getting dressed and as necessary travelling.",
+  "It is a good idea to answer the questionnaire together with someone who sees you in everyday life."
+];
+var FUNCAP_QUESTION = "What are the consequences for you if you perform the activities described below? " +
+  "To what extent does this affect how much else you can do?";
+
+var FUNCAP_SCALE = [
+  "I cannot do this",
+  "My capacity will be severely reduced for at least three days",
+  "I can do little else on the same day and for one to two days afterwards",
+  "I can do little else on the same day",
+  "I must limit other activities on the same day",
+  "This rarely affects other activities",
+  "Unproblematic – does not affect other activities"
+];
+
+var FUNCAP_DOMAINS = [
+  { key: "A", name: "Personal hygiene / basic functions", items: [
+    [1, "Using the toilet (not bedpan or bedside commode)"],
+    [2, "Showering standing up"],
+    [3, "Getting dressed in regular clothes"]] },
+  { key: "B", name: "Walking – moving around", items: [
+    [4, "Walking a short distance indoors, from one room to another"],
+    [5, "Walking between approx. 100 m and 1 km on level ground (length of 1 to 10 football fields)"],
+    [6, "Physical activity with increased heart rate, for approx. 15 min"]] },
+  { key: "C", name: "Being upright", items: [
+    [7, "Sitting in bed for approx. ½ hour"],
+    [8, "Sitting in an upright chair (dining chair) with feet on floor for approx. 2 hours"],
+    [9, "Standing up for approx. 5 minutes, e.g. while queuing or while cooking"]] },
+  { key: "D", name: "Activities in the home", items: [
+    [10, "Heavier housework (washing floors, vacuuming etc.) for approx. 1/2 hour continuously"],
+    [11, "Cooking a complicated meal from scratch, approx. 1 hour of preparation"]] },
+  { key: "E", name: "Communication", items: [
+    [12, "Having a conversation for approx. 5 minutes"],
+    [13, "Participating in a conversation with three people for approx. 1/2 hour"],
+    [14, "Participating in a dinner party, party or family event"]] },
+  { key: "F", name: "Activities outside your home", items: [
+    [15, "Stepping right outside your home"],
+    [16, "Going to a shop for groceries"],
+    [17, "Using public transport (bus or train)"],
+    [18, "Participating in organized leisure activities such as classes, sports etc."]] },
+  { key: "G", name: "Reactions to light and sound", items: [
+    [19, "Staying in a room with normal lighting, without sunglasses, for approx. 1 hour"],
+    [20, "Staying outdoors in daylight without sunglasses for approx. 2 hours"],
+    [21, "Staying in a noisy environment, (shopping mall, café or open plan office) for approx. 1 hour"]] },
+  { key: "H", name: "Concentration", items: [
+    [22, "Reading a short text, such as a mobile phone text message"],
+    [23, "Reading and understanding a non-fiction text, such as an official document one A4 page long"],
+    [24, "Using social media to stay in touch with others"],
+    [25, "Focusing on a task for approx. 10 minutes continuously"],
+    [26, "Focusing on a task for approx. 2 hours continuously"],
+    [27, "Managing a full working day (non-physical work such as office work, classes or lectures)"]] }
+];
+var FUNCAP_COUNT = 27;
+
+/* Here higher is better, so 0 is the red end and 6 the green one: the same
+   fills as the rest of the app, run from heat through neutral into green. */
+var FUNCAP_RAMP = ["#CE6A55", "#C07A3E", "#A88A38", "#645429", "#454F5C", "#35604A", "#53946A"];
+
+/* A record: { id, date, startedAt, updatedAt, done, a: { "1": 0..6, ... } }.
+   date is the day it was finished, or started while still a draft. */
+function funcapDone() {
+  return (state.funcap || []).filter(function (r) { return r.done; })
+    .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
+}
+function funcapDraft() {
+  var drafts = (state.funcap || []).filter(function (r) { return !r.done; });
+  drafts.sort(function (x, y) { return (y.updatedAt || "") < (x.updatedAt || "") ? -1 : 1; });
+  return drafts[0] || null;
+}
+function funcapById(id) {
+  return (state.funcap || []).filter(function (r) { return r.id === id; })[0] || null;
+}
+function funcapAnswered(r) {
+  return Object.keys(r.a || {}).filter(function (k) { return typeof r.a[k] === "number"; }).length;
+}
+
+/* Domain means and the total. A domain with nothing answered is null, and
+   the total is only given once every domain has a score. */
+function funcapScores(r) {
+  var out = { domains: {}, total: null }, sum = 0, n = 0;
+  FUNCAP_DOMAINS.forEach(function (d) {
+    var s = 0, c = 0;
+    d.items.forEach(function (it) {
+      var v = r.a && r.a[it[0]];
+      if (typeof v === "number") { s += v; c++; }
+    });
+    out.domains[d.key] = c ? s / c : null;
+    if (c) { sum += s / c; n++; }
+  });
+  if (n === FUNCAP_DOMAINS.length) out.total = sum / n;
+  return out;
+}
+function funcapFmt(v) { return v === null || v === undefined ? "–" : v.toFixed(1); }
+
+/* Calendar months, held to the end of a short month: 31 Dec plus two is
+   28 or 29 Feb, not 3 March. */
+function addMonths(dateStr, n) {
+  var p = dateStr.split("-").map(Number);
+  var d = new Date(p[0], p[1] - 1 + n, 1);
+  var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(p[2], last));
+  return iso(d);
+}
+function funcapNextDue() {
+  var done = funcapDone();
+  return done.length ? addMonths(done[done.length - 1].date, FUNCAP_EVERY_MONTHS) : null;
+}
+function funcapIsDue() {
+  var next = funcapNextDue();
+  return !next || today() >= next;
+}
+
+/* The card on Home: a draft to finish, or one that is due. Otherwise nothing. */
+function funcapCard() {
+  var draft = funcapDraft();
+  if (draft) {
+    return dueCard("Finish the FUNCAP", funcapAnswered(draft) + " of " + FUNCAP_COUNT + " answered",
+      function () { openFuncap(draft.id); });
+  }
+  if (!funcapIsDue()) return null;
+  var done = funcapDone();
+  var sub = done.length
+    ? "Last done " + pretty(done[done.length - 1].date) + " · every " + FUNCAP_EVERY_MONTHS + " months"
+    : "27 questions on what you can do · every " + FUNCAP_EVERY_MONTHS + " months";
+  return dueCard("FUNCAP", sub, function () { openFuncap(newFuncap().id); });
+}
+
+function newFuncap() {
+  var now = new Date().toISOString();
+  var r = { id: "fc" + Date.now().toString(36), date: today(), startedAt: now, updatedAt: now,
+    done: false, a: {} };
+  state.funcap.push(r);
+  saveNow();
+  return r;
+}
+/* id null opens the overview; an id opens that questionnaire. */
+function openFuncap(id) {
+  state.funcapId = id; state.tab = "funcap"; render();
+}
+
+function funcapScreen() {
+  var r = state.funcapId ? funcapById(state.funcapId) : null;
+  return r ? funcapForm(r) : funcapOverview();
+}
+
+/* One questionnaire, answered or being answered. Every tap saves. */
+function funcapForm(r) {
+  var wrap = el("div");
+  wrap.appendChild(el("button", { class: "back-btn", type: "button", text: "‹  FUNCAP",
+    onclick: function () { openFuncap(null); } }));
+  wrap.appendChild(el("h2", { class: "band", text: "FUNCAP27" }));
+  wrap.appendChild(el("div", { class: "hint",
+    text: r.done ? "Done " + pretty(r.date) + ". Changes save straight away."
+      : "Started " + pretty(r.date) + ". Every answer saves, so you can stop and come back." }));
+
+  var intro = el("details", { class: "fc-intro" }, [
+    el("summary", { text: "Instructions" })
+  ].concat(FUNCAP_INTRO.map(function (t) { return el("p", { text: t }); })));
+  if (!r.done && !funcapAnswered(r)) intro.setAttribute("open", "");
+  wrap.appendChild(intro);
+
+  wrap.appendChild(el("div", { class: "fc-question", text: FUNCAP_QUESTION }));
+  wrap.appendChild(el("ol", { class: "fc-scale", start: "0" },
+    FUNCAP_SCALE.map(function (t, n) {
+      return el("li", {}, [el("span", { class: "fc-n", text: String(n) }), el("span", { text: t })]);
+    })));
+
+  var countEl = el("div", { class: "note-line" });
+  function paintCount() {
+    var n = funcapAnswered(r);
+    countEl.textContent = n === FUNCAP_COUNT ? "All " + FUNCAP_COUNT + " answered"
+      : n + " of " + FUNCAP_COUNT + " answered";
+  }
+
+  FUNCAP_DOMAINS.forEach(function (d) {
+    wrap.appendChild(el("h2", { class: "band fc-domain", text: d.key + "  " + d.name }));
+    d.items.forEach(function (it) {
+      var num = it[0];
+      var said = el("div", { class: "fc-said" });
+      var row = ratingRow({ key: "fc" + num, label: num + ". " + it[1], max: 6, ramp: FUNCAP_RAMP },
+        function () { return r.a[num]; },
+        function (n) {
+          r.a[num] = n;
+          r.updatedAt = new Date().toISOString();
+          saveSoon();
+        },
+        null,
+        function () { paintSaid(); paintCount(); });
+      function paintSaid() {
+        var v = r.a[num];
+        said.textContent = typeof v === "number" ? FUNCAP_SCALE[v] : "";
+      }
+      paintSaid();
+      row.el.appendChild(said);
+      wrap.appendChild(row.el);
+    });
+  });
+
+  paintCount();
+  wrap.appendChild(countEl);
+  var msg = el("div", { class: "msg", style: { display: "none" } });
+  wrap.appendChild(msg);
+
+  wrap.appendChild(el("button", { class: "btn primary", type: "button", text: r.done ? "Done" : "Finish",
+    onclick: function () {
+      var left = FUNCAP_COUNT - funcapAnswered(r);
+      if (!r.done && left) {
+        msg.textContent = left + (left === 1 ? " question" : " questions") +
+          " still to answer. It is saved as a draft, so you can come back to it.";
+        msg.style.display = "";
+        return;
+      }
+      if (!r.done) { r.done = true; r.date = today(); }
+      r.updatedAt = new Date().toISOString();
+      saveNow();
+      openFuncap(null);
+    }}));
+  wrap.appendChild(el("button", { class: "btn wide fc-delete", type: "button",
+    text: r.done ? "Delete this one" : "Discard this draft",
+    onclick: function () {
+      if (!window.confirm(r.done ? "Delete the FUNCAP from " + pretty(r.date) + "?" : "Discard this draft?")) return;
+      state.funcap = state.funcap.filter(function (x) { return x.id !== r.id; });
+      saveNow();
+      openFuncap(null);
+    }}));
+  return wrap;
+}
+
+/* The scores so far, and when the next one is due. */
+function funcapOverview() {
+  var wrap = el("div");
+  var done = funcapDone(), draft = funcapDraft();
+  var next = funcapNextDue();
+  wrap.appendChild(el("h2", { class: "band", text: "FUNCAP27" }));
+  wrap.appendChild(el("div", { class: "hint",
+    text: "Scored 0–6, higher is better. " + (next
+      ? (today() >= next ? "Due now." : "Next one due " + pretty(next) + ".")
+      : "Every " + FUNCAP_EVERY_MONTHS + " months.") }));
+
+  if (draft) {
+    wrap.appendChild(el("button", { class: "btn primary", type: "button",
+      text: "Continue · " + funcapAnswered(draft) + " of " + FUNCAP_COUNT + " answered",
+      onclick: function () { openFuncap(draft.id); } }));
+  } else if (funcapIsDue()) {
+    wrap.appendChild(el("button", { class: "btn primary", type: "button",
+      text: done.length ? "Start a new one" : "Start the first one",
+      onclick: function () { openFuncap(newFuncap().id); } }));
+  }
+
+  if (done.length) {
+    var last = done[done.length - 1], prev = done.length > 1 ? done[done.length - 2] : null;
+    var ls = funcapScores(last), ps = prev ? funcapScores(prev) : null;
+    var tot = el("div", { class: "fc-total" }, [
+      el("span", { class: "fc-total-num", text: funcapFmt(ls.total) }),
+      el("span", { class: "fc-total-sub", text: "total · " + pretty(last.date) +
+        (ps && ps.total !== null && ls.total !== null
+          ? " · " + (ls.total - ps.total >= 0 ? "+" : "−") + Math.abs(ls.total - ps.total).toFixed(1)
+            + " since " + pretty(prev.date) : "") })
+    ]);
+    if (ls.total !== null) tot.firstChild.style.color = scoreHue(100 * ls.total / 6);
+    wrap.appendChild(tot);
+
+    /* One bar per domain, 0 to 6, with a tick where the one before sat. */
+    FUNCAP_DOMAINS.forEach(function (d) {
+      var v = ls.domains[d.key], pv = ps ? ps.domains[d.key] : null;
+      var bar = el("div", { class: "fc-bar" });
+      var fill = el("div", { class: "fc-fill", style: { width: (v === null ? 0 : 100 * v / 6) + "%" } });
+      if (v !== null) fill.style.background = rampAt(FUNCAP_RAMP, v);
+      bar.appendChild(fill);
+      if (pv !== null && pv !== undefined) {
+        bar.appendChild(el("div", { class: "fc-prev", style: { left: (100 * pv / 6) + "%" } }));
+      }
+      wrap.appendChild(el("div", { class: "fc-drow" }, [
+        el("div", { class: "fc-dline" }, [
+          el("span", { text: d.key + "  " + d.name }),
+          el("span", { class: "fc-dval", text: funcapFmt(v) })
+        ]),
+        bar
+      ]));
+    });
+    if (prev) wrap.appendChild(el("div", { class: "strip-cap",
+      text: "The tick is " + pretty(prev.date) + "." }));
+
+    wrap.appendChild(el("h2", { class: "home-band", text: "All of them" }));
+    done.slice().reverse().forEach(function (x) {
+      var s = funcapScores(x);
+      wrap.appendChild(doneLine(pretty(x.date) + " " + x.date.slice(0, 4) + " · " + funcapFmt(s.total),
+        function () { openFuncap(x.id); }));
+    });
+  }
+
+  /* Not due yet: still possible, but not the thing the screen leads with. */
+  if (!draft && !funcapIsDue()) {
+    wrap.appendChild(el("button", { class: "btn raised wide fc-early", type: "button",
+      text: "Start one early", onclick: function () { openFuncap(newFuncap().id); } }));
+  }
+  wrap.appendChild(el("div", { class: "note-line",
+    text: "FUNCAP27, English form from funcap.no (Sommerfelt et al., 2024)." }));
+  return wrap;
+}
+
+/* The line in History: always a way in, whether or not anything is due. */
+function funcapHistoryLine() {
+  var done = funcapDone(), draft = funcapDraft(), next = funcapNextDue();
+  var meta = draft ? "draft · " + funcapAnswered(draft) + "/" + FUNCAP_COUNT
+    : done.length ? funcapFmt(funcapScores(done[done.length - 1]).total) + " on " +
+      pretty(done[done.length - 1].date) + (today() >= next ? " · due" : " · next " + pretty(next))
+    : "not done yet";
+  return el("button", { class: "card done fc-hist", type: "button",
+    onclick: function () { openFuncap(null); } }, [
+    el("div", { class: "line" }, [
+      el("span", { text: "FUNCAP" }),
+      el("span", { class: "meta", text: meta })
+    ])
+  ]);
+}
+
 /* ---------- shell ---------- */
 
 /* Evening and Morning are not permanent tabs. You reach them from Home, and
@@ -4233,6 +4632,7 @@ function renderTabs() {
   if (state.tab === "evening") tabs.splice(1, 0, ["evening", "Evening"]);
   if (state.tab === "detail") tabs.splice(1, 0, ["detail", "Score"]);
   if (state.tab === "morning") tabs.splice(1, 0, ["morning", "Morning"]);
+  if (state.tab === "funcap") tabs.splice(1, 0, ["funcap", "FUNCAP"]);
   /* Six tabs only fit if each takes the width its word needs rather than an
      equal share, at a slightly smaller size. */
   nav.classList.toggle("many", tabs.length > 5);
@@ -4272,6 +4672,7 @@ function render(keepScroll) {
   else if (state.tab === "detail") main.appendChild(detailScreen());
   else if (state.tab === "baseline") main.appendChild(baselineScreen());
   else if (state.tab === "episodes") main.appendChild(epScreen());
+  else if (state.tab === "funcap") main.appendChild(funcapScreen());
   else main.appendChild(historyScreen());
   if (!keepScroll) window.scrollTo(0, 0);
 }

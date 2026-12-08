@@ -29,6 +29,17 @@ Under that are two numbers — the **week score** (how it has been) and the
 grid of sleep, PEM, symptoms above baseline and demand above it. At the bottom is how
 long ago you last downloaded a backup.
 
+Two jobs that come round less often than daily get a card under the daily ones,
+but only once they are due:
+
+- **FUNCAP** — when the last one was two months ago or more, or never. A
+  half-finished one shows as **Finish the FUNCAP** with how many are answered.
+- **Back up your log** — once the last backup is 7 days old or more
+  (`BACKUP_NUDGE_DAYS`). It has a **Download backup now** button, so one tap
+  does it; the card is gone as soon as the file is downloaded.
+
+Both can be switched off under Settings → Home screen.
+
 **RLHF** is the reward tab, and a permanent one. It holds the pot, the log of
 what earned it, a way to add a win you did not log at the time, and a record of
 what has been spent out of it.
@@ -42,7 +53,8 @@ too. The hour is `EVENING_FROM_HOUR` at the top of the home section.
 **Evening** and **Morning** are not permanent tabs. You reach them from Home,
 and the tab appears only while you are on one, so there is a way back.
 
-**History** is the full list of days, plus the backup buttons. Each day has a
+**History** is the full list of days, plus the backup buttons and a FUNCAP
+line, which is the way in when no FUNCAP is due. Each day has a
 **Morning** button beside it that opens the morning log for the morning after
 that day. Before v1.30.1 the morning log was only reachable from Home, and only
 for this morning.
@@ -56,6 +68,28 @@ on its own page. Baselines used to sit at the top of this screen as twenty-odd
 rating rows, which made everything else read like a footnote you had to scroll
 past. Each row shows its current state, so the menu answers most questions
 without opening anything.
+
+## FUNCAP
+
+FUNCAP27 is the 27-question short form of the FUNCAP questionnaire on
+functional capacity in ME/CFS (Sommerfelt et al., *J Clin Med* 2024;13:3486,
+doi 10.3390/jcm13123486). The wording in `app.js` is copied from the authors'
+English form, `FUNCAP27-Eng.pdf` on funcap.no. Keep it word for word.
+
+- Each question is scored 0–6, higher is better (0 "I cannot do this", 6
+  "Unproblematic – does not affect other activities"). The words for the chosen
+  answer show under each row.
+- A domain score (A–H) is the mean of its questions. The total is the mean of
+  the eight domain scores, as in the paper.
+- Every tap saves. Leave halfway and it stays as a draft until you finish or
+  discard it. **Finish** only works once all 27 are answered, and dates the
+  record to that day.
+- It is due two calendar months after the last finished one
+  (`FUNCAP_EVERY_MONTHS`). 31 December plus two months is the end of February.
+- The FUNCAP screen shows the latest total, a bar per domain with a tick where
+  the one before sat, and every past one. Tap a past one to correct it.
+- The JSON backup carries all of them. The CSV adds, for each finished one, the
+  total, the eight domain scores and the 27 answers, with category `FUNCAP`.
 
 ## Putting it on the phone
 
@@ -86,8 +120,9 @@ touched but not saved show as drafts in History.
 Browser storage gets wiped eventually, by a Chrome cleanup, a reinstall, or a
 tap in the wrong settings screen. So:
 
-- **Download JSON** in History writes the whole dataset, baselines included,
-  to a file. Do this now and then and keep the file somewhere else.
+- **Back up** in History writes the whole dataset, baselines and FUNCAPs
+  included, to a JSON file. Keep the file somewhere else. After 7 days without
+  one, Home shows a card with the same download on it.
 - **Restore from a JSON file** reads one back. It merges: a day already on the
   phone is only replaced if the file's copy is newer. Restoring an old backup
   never destroys newer entries, so it is safe to press.

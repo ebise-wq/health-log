@@ -890,3 +890,29 @@ input:focus, textarea:focus, button:focus-visible {
 .day-row { display: flex; gap: 8px; }
 .day-row .day { flex: 1 1 auto; min-width: 0; }
 .day-row .day.night { flex: 0 0 116px; width: 116px; }
+
+/* FUNCAP */
+.fc-intro { background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 0 14px; margin-bottom: 16px; font-size: 14px; color: var(--dim); }
+.fc-intro summary { min-height: 46px; display: flex; align-items: center; color: var(--text);
+  cursor: pointer; }
+.fc-intro p { margin: 0 0 12px; }
+.fc-question { font-size: 15px; margin-bottom: 10px; }
+.fc-scale { list-style: none; margin: 0 0 8px; padding: 0; font-size: 14px; color: var(--dim); }
+.fc-scale li { display: flex; gap: 10px; padding: 4px 0; }
+.fc-n { flex: none; width: 18px; text-align: right; color: var(--text); }
+.fc-domain { font-size: 17px; }
+.fc-said { font-size: 13px; color: var(--dim); margin-top: 6px; min-height: 17px; }
+.fc-delete { margin-top: 12px; color: var(--dim); }
+.fc-total { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 16px; }
+.fc-total-num { font-size: 40px; line-height: 1; }
+.fc-total-sub { font-size: 14px; color: var(--dim); }
+.fc-drow { margin-bottom: 12px; }
+.fc-dline { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin-bottom: 5px; }
+.fc-dval { color: var(--dim); flex: none; }
+.fc-bar { position: relative; height: 10px; background: var(--surface-up); border-radius: 5px; }
+.fc-fill { height: 10px; border-radius: 5px; }
+.fc-prev { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--text);
+  transform: translateX(-1px); }
+.fc-hist { margin-bottom: 16px; }
+.fc-early { margin-top: 20px; }
