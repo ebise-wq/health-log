@@ -2,7 +2,7 @@
    When you change anything here, bump VERSION below AND the cache name at the
    top of sw.js. The version in the corner is how you check a new build loaded. */
 
-var VERSION = "v1.34.1";
+var VERSION = "v1.35.0";
 var STORE_KEY = "sr-daily-log-v1";
 var STORE_VERSION = 3;
 
@@ -3218,10 +3218,10 @@ function backupCsv() {
   /* Finished FUNCAPs: the total, each domain, and each answer, on the day it was done. */
   funcapDone().forEach(function (r) {
     var sc = funcapScores(r);
-    if (sc.total !== null) rows.push([r.date, "FUNCAP27 total", "FUNCAP", sc.total.toFixed(2), ""]);
+    if (sc.total !== null) rows.push([r.date, "FUNCAP total", "FUNCAP", sc.total.toFixed(2), ""]);
     FUNCAP_DOMAINS.forEach(function (d) {
       if (sc.domains[d.key] !== null) {
-        rows.push([r.date, "FUNCAP27 " + d.key + " " + d.name, "FUNCAP", sc.domains[d.key].toFixed(2), ""]);
+        rows.push([r.date, "FUNCAP " + d.key + " " + d.name, "FUNCAP", sc.domains[d.key].toFixed(2), ""]);
       }
       d.items.forEach(function (it) {
         if (typeof r.a[it[0]] === "number") {
@@ -4380,6 +4380,13 @@ function funcapAnswered(r) {
 function funcapScores(r) {
   var out = { domains: {}, total: null }, sum = 0, n = 0;
   FUNCAP_DOMAINS.forEach(function (d) {
+    /* An earlier one added as domain scores has no answers to average. */
+    if (r.imported) {
+      var x = r.domains ? r.domains[d.key] : undefined;
+      out.domains[d.key] = typeof x === "number" ? x : null;
+      if (typeof x === "number") { sum += x; n++; }
+      return;
+    }
     var s = 0, c = 0;
     d.items.forEach(function (it) {
       var v = r.a && r.a[it[0]];
@@ -4391,6 +4398,8 @@ function funcapScores(r) {
   if (n === FUNCAP_DOMAINS.length) out.total = sum / n;
   return out;
 }
+/* A date with its year when it is not this year's. */
+function prettyY(d) { return pretty(d) + (d.slice(0, 4) === today().slice(0, 4) ? "" : " " + d.slice(0, 4)); }
 function funcapFmt(v) { return v === null || v === undefined ? "–" : v.toFixed(1); }
 
 /* Calendar months, held to the end of a short month: 31 Dec plus two is
@@ -4440,7 +4449,7 @@ function newFuncap() {
 function openFuncap(id) {
   state.funcapId = id;
   var r = id ? funcapById(id) : null;
-  if (r) {
+  if (r && !r.imported) {
     var first = funcapFirstGap(r);
     fcStep = r.done ? FUNCAP_REVIEW : !funcapAnswered(r) ? 0 : first || FUNCAP_REVIEW;
   }
@@ -4475,8 +4484,10 @@ function funcapNextGap(r, num) {
 }
 
 function funcapScreen() {
+  if (state.funcapId === "import") return funcapImport();
   var r = state.funcapId ? funcapById(state.funcapId) : null;
   if (!r) return funcapOverview();
+  if (r.imported) return funcapImportedView(r);
   if (fcStep === 0) return funcapIntro(r);
   if (fcStep >= FUNCAP_REVIEW) return funcapReview(r);
   return funcapQuestion(r, fcStep);
@@ -4629,10 +4640,10 @@ function funcapOverview() {
     var ls = funcapScores(last), ps = prev ? funcapScores(prev) : null;
     var tot = el("div", { class: "fc-total" }, [
       el("span", { class: "fc-total-num", text: funcapFmt(ls.total) }),
-      el("span", { class: "fc-total-sub", text: "total · " + pretty(last.date) +
+      el("span", { class: "fc-total-sub", text: "total · " + prettyY(last.date) +
         (ps && ps.total !== null && ls.total !== null
           ? " · " + (ls.total - ps.total >= 0 ? "+" : "−") + Math.abs(ls.total - ps.total).toFixed(1)
-            + " since " + pretty(prev.date) : "") })
+            + " since " + prettyY(prev.date) : "") })
     ]);
     if (ls.total !== null) tot.firstChild.style.color = scoreHue(100 * ls.total / 6);
     wrap.appendChild(tot);
@@ -4656,13 +4667,13 @@ function funcapOverview() {
       ]));
     });
     if (prev) wrap.appendChild(el("div", { class: "strip-cap",
-      text: "The tick is " + pretty(prev.date) + "." }));
+      text: "The tick is " + prettyY(prev.date) + "." }));
 
     wrap.appendChild(el("h2", { class: "home-band", text: "All of them" }));
     done.slice().reverse().forEach(function (x) {
       var s = funcapScores(x);
-      wrap.appendChild(doneLine(pretty(x.date) + " " + x.date.slice(0, 4) + " · " + funcapFmt(s.total),
-        function () { openFuncap(x.id); }));
+      wrap.appendChild(doneLine(pretty(x.date) + " " + x.date.slice(0, 4) + " · " + funcapFmt(s.total) +
+        (x.imported ? " · added" : ""), function () { openFuncap(x.id); }));
     });
   }
 
@@ -4671,6 +4682,8 @@ function funcapOverview() {
     wrap.appendChild(el("button", { class: "btn raised wide fc-early", type: "button",
       text: "Start one early", onclick: function () { openFuncap(newFuncap().id); } }));
   }
+  wrap.appendChild(el("button", { class: "btn raised wide fc-early", type: "button",
+    text: "Add earlier scores", onclick: function () { openFuncap("import"); } }));
   wrap.appendChild(el("div", { class: "note-line",
     text: "FUNCAP27, English form from funcap.no (Sommerfelt et al., 2024)." }));
   return wrap;
@@ -4690,6 +4703,236 @@ function funcapHistoryLine() {
       el("span", { class: "meta", text: meta })
     ])
   ]);
+}
+
+/* ---------- earlier FUNCAP scores ---------- */
+
+/* FUNCAPs done before this app, kept only as their eight domain scores:
+   { id, date, done: true, imported: true, domains: { A: 3.6, ... }, a: {} }.
+   They count like any other: in the scores, the due date, the backup and the
+   CSV. With no answers to show, one opens on its scores instead. */
+
+/* Words that name a domain when a line has no letter in front. Order matters:
+   "outside your home" must be tried before plain "home". */
+var FUNCAP_WORDS = [
+  ["F", /outside/i], ["A", /hygiene|basic/i], ["B", /walk|moving/i], ["C", /upright/i],
+  ["D", /home|house/i], ["E", /communicat/i], ["G", /light|sound|noise/i], ["H", /concentrat/i]
+];
+
+var MONTH_WORDS = {
+  jan: 1, january: 1, januari: 1, feb: 2, february: 2, februari: 2, mar: 3, march: 3, maart: 3, mrt: 3,
+  apr: 4, april: 4, may: 5, mei: 5, jun: 6, june: 6, juni: 6, jul: 7, july: 7, juli: 7,
+  aug: 8, august: 8, augustus: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, okt: 10,
+  oktober: 10, nov: 11, november: 11, dec: 12, december: 12
+};
+
+function isoOf(y, m, d) {
+  if (!(y > 1990 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+  var dt = new Date(y, m - 1, d);
+  return dt.getMonth() === m - 1 ? iso(dt) : null;
+}
+
+/* A date anywhere in a line, in the shapes notes and exports tend to use:
+   2024-05-01, 1-5-2024 or 1/5/2024 (day first), "May 1, 2024", "Wed, May 1,
+   2024", "1 May 2024", "14 februari 2026". Null if there is none. */
+function findDate(line) {
+  var m = line.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return isoOf(+m[1], +m[2], +m[3]);
+  m = line.match(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})\b/);
+  if (m) return isoOf(+m[3], +m[2], +m[1]);
+  m = line.match(/\b([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i);
+  if (m && MONTH_WORDS[m[1].toLowerCase()]) return isoOf(+m[3], MONTH_WORDS[m[1].toLowerCase()], +m[2]);
+  m = line.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\.?,?\s+(\d{4})\b/i);
+  if (m && MONTH_WORDS[m[2].toLowerCase()]) return isoOf(+m[3], MONTH_WORDS[m[2].toLowerCase()], +m[1]);
+  return null;
+}
+
+/* Which domain a line is about: a letter A to H at its start, else a word. */
+function findDomain(line) {
+  var m = line.match(/^[\s\-*•·>]*([A-Ha-h])(?![a-z])/);
+  if (m) return m[1].toUpperCase();
+  for (var i = 0; i < FUNCAP_WORDS.length; i++) if (FUNCAP_WORDS[i][1].test(line)) return FUNCAP_WORDS[i][0];
+  return null;
+}
+
+/* The score on a line: its last number, comma or point, if it is 0 to 6. */
+function findScore(line) {
+  var all = line.match(/\d+(?:[.,]\d+)?/g);
+  if (!all) return null;
+  var v = parseFloat(all[all.length - 1].replace(",", "."));
+  return v >= 0 && v <= 6 ? v : null;
+}
+
+/* Text in, entries out. A date starts a new entry; each domain line adds a
+   score to the current one. A domain whose number wrapped onto the next line
+   still finds it. Lines about anything else (a total, a heading) are skipped. */
+function parseFuncapText(text, fallbackDate) {
+  var out = [], cur = null, waiting = null;
+  function start(date, dated) { cur = { date: date, dated: dated, domains: {} }; out.push(cur); }
+  String(text || "").split(/\r?\n/).forEach(function (raw) {
+    var line = raw.trim();
+    if (!line) return;
+    var date = findDate(line);
+    if (date) { start(date, true); waiting = null; return; }
+    if (/total|totaal/i.test(line)) { waiting = null; return; }
+    if (waiting && /^\d+(?:[.,]\d+)?$/.test(line)) {
+      var w = findScore(line);
+      if (w !== null) { cur.domains[waiting] = w; }
+      waiting = null; return;
+    }
+    var key = findDomain(line);
+    if (!key) return;
+    if (!cur) start(fallbackDate || today(), false);
+    /* Leave out the letter itself, so "A 3.6" reads 3.6, not a stray digit. */
+    var score = findScore(line.replace(/^[\s\-*•·>]*[A-Ha-h](?![a-z])/, ""));
+    if (score === null) { waiting = key; return; }
+    cur.domains[key] = score;
+    waiting = null;
+  });
+  return out.filter(function (e) { return Object.keys(e.domains).length; });
+}
+
+function funcapEntryLine(e) {
+  return FUNCAP_DOMAINS.map(function (d) {
+    return d.key + " " + (e.domains[d.key] === undefined ? "–" : e.domains[d.key]);
+  }).join("  ");
+}
+
+function addImported(e) {
+  var now = new Date().toISOString();
+  state.funcap.push({ id: "fc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    date: e.date, startedAt: now, updatedAt: now, done: true, imported: true,
+    domains: e.domains, a: {} });
+}
+
+/* The screen for adding them: paste or a text file, or type one in. */
+var fcPaste = "";
+function funcapImport() {
+  var wrap = el("div");
+  wrap.appendChild(funcapBack());
+  wrap.appendChild(el("h2", { class: "band", text: "Add earlier scores" }));
+  wrap.appendChild(el("div", { class: "hint",
+    text: "The eight domain scores, 0–6, from a note or another app." }));
+
+  /* Paste or file */
+  var box = el("textarea", { rows: "7", class: "fc-paste",
+    placeholder: "Wed, May 1, 2024\nA - Personal hygiene / basic functions - 3.6\nB - Walking / moving around - 2.4\n…" });
+  box.value = fcPaste;
+  var preview = el("div", { class: "fc-preview" });
+  var file = el("input", { type: "file", accept: ".txt,.md,.csv,text/plain", id: "fc-file", class: "hidden-file" });
+  file.addEventListener("change", function () {
+    var f = file.files && file.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () { box.value = String(reader.result); fcPaste = box.value; paint(); };
+    reader.readAsText(f);
+  });
+
+  function paint() {
+    preview.innerHTML = "";
+    var found = parseFuncapText(box.value, null);
+    if (!box.value.trim()) return;
+    if (!found.length) {
+      preview.appendChild(el("div", { class: "msg", text: "No domain scores found. Each line needs a letter A–H or a domain name, and a score." }));
+      return;
+    }
+    var have = {};
+    funcapDone().forEach(function (r) { have[r.date] = true; });
+    var fresh = found.filter(function (e) { return !have[e.date]; });
+    found.forEach(function (e) {
+      var n = Object.keys(e.domains).length;
+      var dup = have[e.date];
+      preview.appendChild(el("div", { class: "fc-found" + (dup ? " dup" : "") }, [
+        el("div", { class: "fc-found-date", text: pretty(e.date) + " " + e.date.slice(0, 4) +
+          (dup ? " · already here, skipped" : n < 8 ? " · " + (8 - n) + " missing" : "") }),
+        el("div", { class: "fc-found-scores", text: funcapEntryLine(e) })
+      ]));
+    });
+    if (found.some(function (e) { return !e.dated; })) {
+      preview.appendChild(el("div", { class: "note-line", text: "No date found, so it is dated today. Put the date on the first line." }));
+    }
+    if (fresh.length) {
+      preview.appendChild(el("button", { class: "btn primary", type: "button",
+        text: "Add " + (fresh.length === 1 ? "this one" : "these " + fresh.length),
+        onclick: function () {
+          fresh.forEach(addImported);
+          saveNow();
+          fcPaste = "";
+          openFuncap(null);
+          flash(fresh.length === 1 ? "Added" : fresh.length + " added");
+        }}));
+    }
+  }
+  box.addEventListener("input", function () { fcPaste = box.value; paint(); });
+
+  wrap.appendChild(section("Paste them", [box,
+    el("label", { class: "btn raised wide file-btn", for: "fc-file", text: "Or choose a text file" }),
+    file, preview]));
+  paint();
+
+  /* By hand */
+  wrap.appendChild(el("h2", { class: "home-band", text: "Or type one in" }));
+  wrap.appendChild(funcapScoreForm(null));
+  return wrap;
+}
+
+/* Date and eight boxes. With a record, it edits that one. */
+function funcapScoreForm(r) {
+  var form = el("div");
+  var date = el("input", { type: "date", value: r ? r.date : today(), max: today() });
+  form.appendChild(el("div", { class: "fc-field" }, [el("span", { text: "Date" }), date]));
+  var boxes = {};
+  FUNCAP_DOMAINS.forEach(function (d) {
+    var v = r && r.domains && r.domains[d.key] !== undefined ? String(r.domains[d.key]) : "";
+    var inp = el("input", { type: "text", inputmode: "decimal", class: "fc-num", value: v,
+      "aria-label": d.name, placeholder: "0–6" });
+    boxes[d.key] = inp;
+    form.appendChild(el("label", { class: "fc-field" }, [el("span", { text: d.key + "  " + d.name }), inp]));
+  });
+  var msg = el("div", { class: "msg", style: { display: "none" } });
+  form.appendChild(msg);
+  form.appendChild(el("button", { class: "btn primary", type: "button", text: r ? "Save" : "Add",
+    onclick: function () {
+      var domains = {}, bad = [];
+      FUNCAP_DOMAINS.forEach(function (d) {
+        var t = boxes[d.key].value.trim().replace(",", ".");
+        if (t === "") return;
+        var v = Number(t);
+        if (isNaN(v) || v < 0 || v > 6) bad.push(d.key); else domains[d.key] = v;
+      });
+      var say = function (t) { msg.textContent = t; msg.style.display = ""; };
+      if (!date.value) return say("Pick a date.");
+      if (bad.length) return say("Scores go from 0 to 6. Check " + bad.join(", ") + ".");
+      if (!Object.keys(domains).length) return say("Fill in at least one score.");
+      var clash = funcapDone().filter(function (x) { return x.date === date.value && (!r || x.id !== r.id); });
+      if (clash.length) return say("There is already one on " + pretty(date.value) + ".");
+      if (r) {
+        r.date = date.value; r.domains = domains; r.updatedAt = new Date().toISOString();
+      } else {
+        addImported({ date: date.value, domains: domains });
+        fcPaste = "";
+      }
+      saveNow();
+      openFuncap(null);
+    }}));
+  return form;
+}
+
+/* An earlier one, opened from the list. */
+function funcapImportedView(r) {
+  var wrap = el("div");
+  wrap.appendChild(funcapBack());
+  wrap.appendChild(el("h2", { class: "band", text: "FUNCAP · " + pretty(r.date) + " " + r.date.slice(0, 4) }));
+  wrap.appendChild(el("div", { class: "hint", text: "Added as domain scores, so there are no answers to show." }));
+  wrap.appendChild(funcapScoreForm(r));
+  wrap.appendChild(el("button", { class: "btn wide fc-delete", type: "button", text: "Delete this one",
+    onclick: function () {
+      if (!window.confirm("Delete the FUNCAP from " + pretty(r.date) + "?")) return;
+      state.funcap = state.funcap.filter(function (x) { return x.id !== r.id; });
+      saveNow();
+      openFuncap(null);
+    }}));
+  return wrap;
 }
 
 /* ---------- shell ---------- */

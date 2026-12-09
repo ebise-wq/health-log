@@ -1,6 +1,6 @@
 /* Offline shell. Bump CACHE whenever any file changes — it must match the
    VERSION string in app.js, otherwise the phone keeps serving the old build. */
-var CACHE = "daily-log-v1.34.1";
+var CACHE = "daily-log-v1.35.0";
 var ASSETS = [
   "./",
   "./index.html",

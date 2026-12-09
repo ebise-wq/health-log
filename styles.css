@@ -929,3 +929,14 @@ input:focus, textarea:focus, button:focus-visible {
   transform: translateX(-1px); }
 .fc-hist { margin-bottom: 16px; }
 .fc-early { margin-top: 20px; }
+.fc-paste { min-height: 150px; margin-bottom: 8px; font-size: 15px; padding: 10px; }
+.fc-preview { margin-top: 12px; }
+.fc-found { background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 8px; }
+.fc-found.dup { opacity: 0.55; }
+.fc-found-date { font-size: 15px; margin-bottom: 4px; }
+.fc-found-scores { font-size: 14px; color: var(--dim); word-spacing: 2px; }
+.fc-field { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 15px; }
+.fc-field > span { flex: 1; min-width: 0; }
+.fc-field input[type="date"] { flex: none; width: auto; min-height: 46px; padding: 0 10px; }
+.fc-num { flex: none; width: 76px !important; min-height: 46px; text-align: center; font-size: 16px; }

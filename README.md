@@ -94,8 +94,20 @@ English form, `FUNCAP27-Eng.pdf` on funcap.no. Keep it word for word.
   (`FUNCAP_EVERY_MONTHS`). 31 December plus two months is the end of February.
 - The FUNCAP screen shows the latest total, a bar per domain with a tick where
   the one before sat, and every past one. Tap a past one to correct it.
+- **Add earlier scores**, at the foot of the FUNCAP screen, takes results from
+  before the app as their eight domain scores. Paste text or choose a text file:
+  a line with a date starts a result, and each line with a letter A–H (or a
+  domain name, such as "Concentration") and a number adds a score. Dates can be
+  `2024-05-01`, `1-5-2024` (day first), `May 1, 2024`, `Wed, May 1, 2024`,
+  `1 May 2024` or Dutch month names. Commas work as decimal points. Lines
+  mentioning a total are skipped, since the total is worked out. It shows what
+  it found before adding anything, and skips a date that already has a result.
+  There is also a form to type one in. These are stored as
+  `{ imported: true, domains: { A: 3.6, ... } }`, count towards the due date
+  like any other, and open on their scores (editable) rather than answers.
 - The JSON backup carries all of them. The CSV adds, for each finished one, the
-  total, the eight domain scores and the 27 answers, with category `FUNCAP`.
+  total (`FUNCAP total`), the eight domain scores (`FUNCAP A …`) and, where it
+  has them, the 27 answers, with category `FUNCAP`.
 
 ## Putting it on the phone
 
