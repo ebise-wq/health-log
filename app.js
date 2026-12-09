@@ -2,7 +2,7 @@
    When you change anything here, bump VERSION below AND the cache name at the
    top of sw.js. The version in the corner is how you check a new build loaded. */
 
-var VERSION = "v1.34.0";
+var VERSION = "v1.34.1";
 var STORE_KEY = "sr-daily-log-v1";
 var STORE_VERSION = 3;
 
@@ -4434,83 +4434,159 @@ function newFuncap() {
   saveNow();
   return r;
 }
-/* id null opens the overview; an id opens that questionnaire. */
+/* id null opens the overview; an id opens that questionnaire. A new one
+   starts on the instructions, a draft at its first unanswered question, and
+   a finished one on the list of answers. */
 function openFuncap(id) {
-  state.funcapId = id; state.tab = "funcap"; render();
+  state.funcapId = id;
+  var r = id ? funcapById(id) : null;
+  if (r) {
+    var first = funcapFirstGap(r);
+    fcStep = r.done ? FUNCAP_REVIEW : !funcapAnswered(r) ? 0 : first || FUNCAP_REVIEW;
+  }
+  state.tab = "funcap"; render();
+}
+
+/* Where the form is: 0 the instructions, 1 to 27 a question, 28 the list. */
+var fcStep = 0;
+var FUNCAP_REVIEW = FUNCAP_COUNT + 1;
+
+/* The items in order, each with its domain. */
+var FUNCAP_ITEMS = [];
+FUNCAP_DOMAINS.forEach(function (d) {
+  d.items.forEach(function (it) { FUNCAP_ITEMS.push({ num: it[0], text: it[1], domain: d }); });
+});
+
+function funcapFirstGap(r) {
+  for (var i = 0; i < FUNCAP_ITEMS.length; i++) {
+    if (typeof r.a[FUNCAP_ITEMS[i].num] !== "number") return FUNCAP_ITEMS[i].num;
+  }
+  return null;
+}
+
+/* After answering: the next unanswered question, wrapping round once, and
+   the list of answers when there is none left. */
+function funcapNextGap(r, num) {
+  for (var k = 1; k < FUNCAP_COUNT; k++) {
+    var n = (num - 1 + k) % FUNCAP_COUNT + 1;
+    if (typeof r.a[n] !== "number") return n;
+  }
+  return FUNCAP_REVIEW;
 }
 
 function funcapScreen() {
   var r = state.funcapId ? funcapById(state.funcapId) : null;
-  return r ? funcapForm(r) : funcapOverview();
+  if (!r) return funcapOverview();
+  if (fcStep === 0) return funcapIntro(r);
+  if (fcStep >= FUNCAP_REVIEW) return funcapReview(r);
+  return funcapQuestion(r, fcStep);
 }
 
-/* One questionnaire, answered or being answered. Every tap saves. */
-function funcapForm(r) {
+function funcapGo(step) { fcStep = step; render(); }
+
+function funcapBack() {
+  return el("button", { class: "back-btn", type: "button", text: "‹  FUNCAP",
+    onclick: function () { openFuncap(null); } });
+}
+
+/* The authors' instructions, once, before the first question. */
+function funcapIntro(r) {
   var wrap = el("div");
-  wrap.appendChild(el("button", { class: "back-btn", type: "button", text: "‹  FUNCAP",
-    onclick: function () { openFuncap(null); } }));
+  wrap.appendChild(funcapBack());
   wrap.appendChild(el("h2", { class: "band", text: "FUNCAP27" }));
+  FUNCAP_INTRO.forEach(function (t) { wrap.appendChild(el("p", { class: "fc-p", text: t })); });
   wrap.appendChild(el("div", { class: "hint",
-    text: r.done ? "Done " + pretty(r.date) + ". Changes save straight away."
-      : "Started " + pretty(r.date) + ". Every answer saves, so you can stop and come back." }));
+    text: "27 questions, one at a time. Every answer saves, so you can stop and come back." }));
+  wrap.appendChild(el("button", { class: "btn primary", type: "button", text: "Start",
+    onclick: function () { funcapGo(funcapFirstGap(r) || 1); } }));
+  return wrap;
+}
 
-  var intro = el("details", { class: "fc-intro" }, [
-    el("summary", { text: "Instructions" })
-  ].concat(FUNCAP_INTRO.map(function (t) { return el("p", { text: t }); })));
-  if (!r.done && !funcapAnswered(r)) intro.setAttribute("open", "");
-  wrap.appendChild(intro);
+/* One question, with all seven answers written out in full. Tapping one
+   saves it and moves on; the one picked stays marked if you come back. */
+function funcapQuestion(r, num) {
+  var item = FUNCAP_ITEMS[num - 1];
+  var wrap = el("div");
+  wrap.appendChild(funcapBack());
 
-  wrap.appendChild(el("div", { class: "fc-question", text: FUNCAP_QUESTION }));
-  wrap.appendChild(el("ol", { class: "fc-scale", start: "0" },
-    FUNCAP_SCALE.map(function (t, n) {
-      return el("li", {}, [el("span", { class: "fc-n", text: String(n) }), el("span", { text: t })]);
-    })));
+  wrap.appendChild(el("div", { class: "fc-progress-line" }, [
+    el("span", { text: num + " of " + FUNCAP_COUNT }),
+    el("span", { class: "fc-progress-domain", text: item.domain.key + "  " + item.domain.name })
+  ]));
+  var bar = el("div", { class: "fc-progress" });
+  bar.appendChild(el("div", { class: "fc-progress-fill",
+    style: { width: (100 * funcapAnswered(r) / FUNCAP_COUNT) + "%" } }));
+  wrap.appendChild(bar);
 
-  var countEl = el("div", { class: "note-line" });
-  function paintCount() {
-    var n = funcapAnswered(r);
-    countEl.textContent = n === FUNCAP_COUNT ? "All " + FUNCAP_COUNT + " answered"
-      : n + " of " + FUNCAP_COUNT + " answered";
-  }
+  wrap.appendChild(el("div", { class: "fc-ask", text: FUNCAP_QUESTION }));
+  wrap.appendChild(el("h2", { class: "fc-item", text: item.text }));
+
+  var opts = el("div", { class: "fc-opts", role: "radiogroup", "aria-label": item.text });
+  FUNCAP_SCALE.forEach(function (words, n) {
+    var on = r.a[num] === n;
+    var fill = FUNCAP_RAMP[n];
+    var numEl = el("span", { class: "fc-opt-n", text: String(n) });
+    numEl.style.background = fill;
+    numEl.style.color = INK[fill];
+    var b = el("button", { class: "fc-opt" + (on ? " on" : ""), type: "button", role: "radio",
+      "aria-checked": on ? "true" : "false",
+      onclick: function () {
+        r.a[num] = n;
+        r.updatedAt = new Date().toISOString();
+        saveNow();
+        funcapGo(r.done ? FUNCAP_REVIEW : funcapNextGap(r, num));
+      }}, [numEl, el("span", { class: "fc-opt-words", text: words })]);
+    /* The picked answer is filled with its colour, the whole row, so it
+       reads at a glance when you come back to a question. */
+    if (on) { b.style.background = fill; b.style.borderColor = fill; b.style.color = INK[fill]; }
+    opts.appendChild(b);
+  });
+  wrap.appendChild(opts);
+
+  wrap.appendChild(el("div", { class: "pair fc-nav" }, [
+    el("button", { class: "btn raised", type: "button", text: "‹  Previous",
+      onclick: function () { if (num > 1) funcapGo(num - 1); } }),
+    el("button", { class: "btn raised", type: "button",
+      text: num === FUNCAP_COUNT || r.done ? "All answers" : typeof r.a[num] === "number" ? "Next  ›" : "Skip  ›",
+      onclick: function () { funcapGo(num < FUNCAP_COUNT && !r.done ? num + 1 : FUNCAP_REVIEW); } })
+  ]));
+  if (num === 1) wrap.querySelector(".fc-nav .btn").disabled = true;
+  return wrap;
+}
+
+/* Every answer on one page: tap a row to change it. Finish lives here. */
+function funcapReview(r) {
+  var wrap = el("div");
+  wrap.appendChild(funcapBack());
+  wrap.appendChild(el("h2", { class: "band", text: "FUNCAP27" }));
+  var left = FUNCAP_COUNT - funcapAnswered(r);
+  wrap.appendChild(el("div", { class: "hint",
+    text: (r.done ? "Done " + pretty(r.date) + ". " : "") +
+      (left ? left + (left === 1 ? " question" : " questions") + " still to answer. "
+        : r.done ? "" : "All 27 answered. ") + "Tap one to change it." }));
 
   FUNCAP_DOMAINS.forEach(function (d) {
-    wrap.appendChild(el("h2", { class: "band fc-domain", text: d.key + "  " + d.name }));
+    wrap.appendChild(el("h2", { class: "home-band", text: d.key + "  " + d.name }));
     d.items.forEach(function (it) {
-      var num = it[0];
-      var said = el("div", { class: "fc-said" });
-      var row = ratingRow({ key: "fc" + num, label: num + ". " + it[1], max: 6, ramp: FUNCAP_RAMP },
-        function () { return r.a[num]; },
-        function (n) {
-          r.a[num] = n;
-          r.updatedAt = new Date().toISOString();
-          saveSoon();
-        },
-        null,
-        function () { paintSaid(); paintCount(); });
-      function paintSaid() {
-        var v = r.a[num];
-        said.textContent = typeof v === "number" ? FUNCAP_SCALE[v] : "";
-      }
-      paintSaid();
-      row.el.appendChild(said);
-      wrap.appendChild(row.el);
+      var v = r.a[it[0]], has = typeof v === "number";
+      var badge = el("span", { class: "fc-opt-n", text: has ? String(v) : "–" });
+      if (has) { badge.style.background = FUNCAP_RAMP[v]; badge.style.color = INK[FUNCAP_RAMP[v]]; }
+      else badge.classList.add("empty");
+      wrap.appendChild(el("button", { class: "fc-rev", type: "button",
+        onclick: function () { funcapGo(it[0]); } }, [
+        badge,
+        el("span", { class: "fc-rev-text" }, [
+          el("span", { text: it[0] + ". " + it[1] }),
+          el("span", { class: "fc-rev-said", text: has ? FUNCAP_SCALE[v] : "Not answered" })
+        ])
+      ]));
     });
   });
 
-  paintCount();
-  wrap.appendChild(countEl);
-  var msg = el("div", { class: "msg", style: { display: "none" } });
-  wrap.appendChild(msg);
-
-  wrap.appendChild(el("button", { class: "btn primary", type: "button", text: r.done ? "Done" : "Finish",
+  wrap.appendChild(el("button", { class: "btn primary fc-finish", type: "button",
+    text: r.done ? "Done" : left ? "Answer the rest" : "Finish",
     onclick: function () {
-      var left = FUNCAP_COUNT - funcapAnswered(r);
-      if (!r.done && left) {
-        msg.textContent = left + (left === 1 ? " question" : " questions") +
-          " still to answer. It is saved as a draft, so you can come back to it.";
-        msg.style.display = "";
-        return;
-      }
+      if (!r.done && left) { funcapGo(funcapFirstGap(r)); return; }
       if (!r.done) { r.done = true; r.date = today(); }
       r.updatedAt = new Date().toISOString();
       saveNow();

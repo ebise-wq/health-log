@@ -77,13 +77,19 @@ doi 10.3390/jcm13123486). The wording in `app.js` is copied from the authors'
 English form, `FUNCAP27-Eng.pdf` on funcap.no. Keep it word for word.
 
 - Each question is scored 0–6, higher is better (0 "I cannot do this", 6
-  "Unproblematic – does not affect other activities"). The words for the chosen
-  answer show under each row.
+  "Unproblematic – does not affect other activities").
+- The questions come one at a time, with all seven answers written out in full
+  as buttons, because the answers are long and precise. Tap one and it saves
+  and moves to the next unanswered question. **Previous** goes back, and the
+  answer you picked is filled with its colour. **Skip** leaves one for later.
+- A new one starts on the authors' instructions. After the last question comes
+  a list of every answer; tap a row to change it. A finished one opens on that
+  list.
 - A domain score (A–H) is the mean of its questions. The total is the mean of
   the eight domain scores, as in the paper.
-- Every tap saves. Leave halfway and it stays as a draft until you finish or
-  discard it. **Finish** only works once all 27 are answered, and dates the
-  record to that day.
+- Every tap saves. Leave halfway and it stays as a draft; opening it again
+  goes to the first unanswered question. **Finish**, on the list, only appears
+  once all 27 are answered, and dates the record to that day.
 - It is due two calendar months after the last finished one
   (`FUNCAP_EVERY_MONTHS`). 31 December plus two months is the end of February.
 - The FUNCAP screen shows the latest total, a bar per domain with a tick where
