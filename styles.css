@@ -917,7 +917,7 @@ input:focus, textarea:focus, button:focus-visible {
 .fc-rev-said { font-size: 13px; color: var(--dim); }
 .fc-finish { margin-top: 20px; }
 .fc-delete { margin-top: 12px; color: var(--dim); }
-.fc-total { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 16px; }
+.fc-total { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 16px; }
 .fc-total-num { font-size: 40px; line-height: 1; }
 .fc-total-sub { font-size: 14px; color: var(--dim); }
 .fc-drow { margin-bottom: 12px; }
@@ -943,3 +943,9 @@ input:focus, textarea:focus, button:focus-visible {
 .fc-note { min-height: 70px; padding: 10px; font-size: 15px; margin-bottom: 14px; resize: vertical; }
 .fc-next.ready { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
 .fc-rev-note { font-size: 13px; color: var(--text); font-style: italic; }
+.fc-trend { margin-bottom: 20px; }
+.fc-chips { display: flex; gap: 4px; margin-bottom: 10px; }
+.fc-chip { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 4px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); color: var(--dim); font-size: 14px; }
+.fc-chip[aria-pressed="true"] { background: var(--surface-up); border-color: var(--dim); color: var(--text); }
+.fc-trend-title { font-size: 15px; margin-bottom: 4px; }

@@ -2,7 +2,7 @@
    When you change anything here, bump VERSION below AND the cache name at the
    top of sw.js. The version in the corner is how you check a new build loaded. */
 
-var VERSION = "v1.36.0";
+var VERSION = "v1.37.0";
 var STORE_KEY = "sr-daily-log-v1";
 var STORE_VERSION = 3;
 
@@ -4648,6 +4648,180 @@ function funcapReview(r) {
   return wrap;
 }
 
+/* The FUNCAP over time: the head of its screen. One line at a time — the
+   total, or one domain picked from the row above — because nine lines on one
+   small chart is a tangle, and they share the 0-6 scale anyway. Dates are
+   spaced by time, not by count, so a two-year gap looks like one. Tap a point
+   (or use the arrow keys) for its date and score. */
+var fcSeries = "total";
+
+function funcapTrend(done) {
+  var box = el("div", { class: "fc-trend" });
+  var chips = el("div", { class: "fc-chips", role: "group", "aria-label": "Which score to show" });
+  var keys = [["total", "Total"]].concat(FUNCAP_DOMAINS.map(function (d) { return [d.key, d.key]; }));
+  var title = el("div", { class: "fc-trend-title" });
+  var host = el("div");
+  keys.forEach(function (k) {
+    chips.appendChild(el("button", { type: "button", class: "fc-chip", text: k[1],
+      "aria-pressed": fcSeries === k[0] ? "true" : "false",
+      onclick: function () {
+        fcSeries = k[0];
+        Array.prototype.forEach.call(chips.children, function (c, i) {
+          c.setAttribute("aria-pressed", keys[i][0] === fcSeries ? "true" : "false");
+        });
+        paint();
+      }}));
+  });
+  box.appendChild(chips);
+  box.appendChild(title);
+  box.appendChild(host);
+  function paint() {
+    var dom = FUNCAP_DOMAINS.filter(function (d) { return d.key === fcSeries; })[0];
+    title.textContent = dom ? dom.key + "  " + dom.name : "Total";
+    host.innerHTML = "";
+    var pts = done.map(function (r) {
+      var s = funcapScores(r);
+      return { date: r.date, value: dom ? s.domains[dom.key] : s.total, imported: !!r.imported };
+    }).filter(function (p) { return p.value !== null && p.value !== undefined; });
+    if (!pts.length) {
+      host.appendChild(el("div", { class: "hint", text: "No scores for this one yet." }));
+      return;
+    }
+    host.appendChild(funcapChart(pts, dom ? dom.key + " " + dom.name : "Total"));
+  }
+  paint();
+  return box;
+}
+
+function dayNum(d) {
+  var p = d.split("-").map(Number);
+  return Date.UTC(p[0], p[1] - 1, p[2]) / 86400000;
+}
+
+function funcapChart(points, name) {
+  var W = 320, H = 196, padL = 24, padR = 14, topY = 12, plotH = 146;
+  var plotW = W - padL - padR, axisY = topY + plotH + 18;
+  var colour = SERIES_DETAIL.pem;
+  var n = points.length;
+  var t0 = dayNum(points[0].date), t1 = dayNum(points[n - 1].date);
+  var x = function (i) {
+    return n === 1 ? padL + plotW / 2 : padL + plotW * (dayNum(points[i].date) - t0) / (t1 - t0);
+  };
+  var y = function (v) { return topY + plotH * (1 - v / 6); };
+  var ns = "http://www.w3.org/2000/svg";
+  var svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  svg.setAttribute("class", "chart");
+  svg.setAttribute("tabindex", "0");
+  svg.setAttribute("role", "group");
+  svg.setAttribute("aria-label", "FUNCAP " + name + " over time. Arrow keys move between results.");
+  function node(tag, attrs, text) {
+    var e = document.createElementNS(ns, tag);
+    Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  svg.appendChild(node("rect", { x: 0, y: 0, width: W, height: H, fill: "transparent" }));
+  [0, 2, 4, 6].forEach(function (v) {
+    svg.appendChild(node("line", { x1: padL, x2: padL + plotW, y1: y(v), y2: y(v),
+      stroke: "#252D36", "stroke-width": v === 0 ? 1 : 0.5 }));
+    svg.appendChild(node("text", { x: padL - 7, y: y(v) + 4, "text-anchor": "end",
+      "font-size": 11, fill: "#77828E" }, String(v)));
+  });
+
+  /* Dates: the first and the last, and each new year in between where it
+     does not crowd its neighbours. */
+  var labelled = [];
+  points.forEach(function (p, i) {
+    var first = i === 0, last = i === n - 1;
+    var newYear = i > 0 && p.date.slice(0, 4) !== points[i - 1].date.slice(0, 4);
+    if (!(first || last || newYear)) return;
+    var xi = x(i);
+    if (!last && labelled.some(function (lx) { return Math.abs(lx - xi) < 62; })) return;
+    if (last) labelled = labelled.filter(function (lx) { return Math.abs(lx - xi) >= 62; });
+    labelled.push(xi);
+  });
+  points.forEach(function (p, i) {
+    if (labelled.indexOf(x(i)) < 0) return;
+    var parts = p.date.split("-").map(Number);
+    var anchor = n > 1 && i === 0 ? "start" : n > 1 && i === n - 1 ? "end" : "middle";
+    svg.appendChild(node("text", { x: x(i), y: axisY, "text-anchor": anchor, "font-size": 11,
+      fill: i === n - 1 ? "#C6CED6" : "#77828E" }, MONTH_NAMES[parts[1] - 1] + " " + parts[0]));
+  });
+
+  if (n > 1) {
+    svg.appendChild(node("path", { d: "M" + points.map(function (p, i) { return x(i) + " " + y(p.value); }).join("L"),
+      fill: "none", stroke: colour, "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  }
+  points.forEach(function (p, i) {
+    svg.appendChild(node("circle", { cx: x(i), cy: y(p.value), r: 4.5, fill: colour,
+      stroke: "#0F1216", "stroke-width": 2 }));
+  });
+  /* The latest gets its number, the one label on the line. */
+  var lastX = x(n - 1), lastY = y(points[n - 1].value);
+  svg.appendChild(node("text", { x: lastX, y: lastY < topY + 20 ? lastY + 21 : lastY - 10,
+    "text-anchor": n > 1 ? "end" : "middle", "font-size": 13, "font-weight": 700, fill: "#C6CED6" },
+    points[n - 1].value.toFixed(1)));
+
+  var hair = node("line", { y1: topY - 4, y2: topY + plotH + 3, stroke: "#C6CED6", "stroke-width": 0.8, visibility: "hidden" });
+  var ring = node("circle", { r: 6.5, fill: "none", stroke: "#C6CED6", "stroke-width": 1.3, visibility: "hidden" });
+  svg.appendChild(hair); svg.appendChild(ring);
+
+  var wrap = el("div", { class: "dc" });
+  var tip = el("div", { class: "dc-tip", style: { display: "none" } });
+  wrap.appendChild(svg);
+  wrap.appendChild(tip);
+
+  var shown = null, pinned = false;
+  function show(i) {
+    shown = i;
+    var p = points[i];
+    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("visibility", "visible");
+    ring.setAttribute("cx", x(i)); ring.setAttribute("cy", y(p.value)); ring.setAttribute("visibility", "visible");
+    tip.innerHTML = "";
+    tip.appendChild(el("div", { class: "dc-date", text: pretty(p.date) + " " + p.date.slice(0, 4) +
+      (p.imported ? " \u00b7 added" : "") }));
+    var key = el("span", { class: "dc-key" });
+    key.style.background = colour;
+    tip.appendChild(el("div", { class: "dc-row" }, [key,
+      el("span", { class: "dc-val", text: p.value.toFixed(1) }), el("span", { class: "dc-lab", text: name })]));
+    tip.style.display = "";
+    var w = wrap.clientWidth, px = (x(i) / W) * w;
+    tip.style.left = ""; tip.style.right = "";
+    if (px > w / 2) tip.style.right = Math.max(0, w - px + 10) + "px";
+    else tip.style.left = Math.min(w - 40, px + 10) + "px";
+  }
+  function hide() {
+    shown = null; pinned = false;
+    tip.style.display = "none";
+    hair.setAttribute("visibility", "hidden");
+    ring.setAttribute("visibility", "hidden");
+  }
+  function nearest(ev) {
+    var r = svg.getBoundingClientRect();
+    var vx = (ev.clientX - r.left) / r.width * W, best = 0;
+    points.forEach(function (p, i) { if (Math.abs(x(i) - vx) < Math.abs(x(best) - vx)) best = i; });
+    return best;
+  }
+  svg.addEventListener("pointerdown", function () { svg.classList.add("by-pointer"); });
+  svg.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse" && !pinned) show(nearest(ev)); });
+  svg.addEventListener("pointerleave", function (ev) { if (ev.pointerType === "mouse" && !pinned) hide(); });
+  svg.addEventListener("click", function (ev) {
+    var i = nearest(ev);
+    if (pinned && shown === i) { hide(); return; }
+    pinned = true; show(i);
+  });
+  svg.addEventListener("keydown", function (ev) {
+    svg.classList.remove("by-pointer");
+    if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+      ev.preventDefault();
+      var i = shown === null ? n - 1 : shown + (ev.key === "ArrowLeft" ? -1 : 1);
+      pinned = true; show(Math.max(0, Math.min(n - 1, i)));
+    } else if (ev.key === "Escape") hide();
+  });
+  return wrap;
+}
+
 /* The scores so far, and when the next one is due. */
 function funcapOverview() {
   var wrap = el("div");
@@ -4658,6 +4832,8 @@ function funcapOverview() {
     text: "Scored 0–6, higher is better. " + (next
       ? (today() >= next ? "Due now." : "Next one due " + pretty(next) + ".")
       : "Every " + FUNCAP_EVERY_MONTHS + " months.") }));
+
+  if (done.length) wrap.appendChild(funcapTrend(done));
 
   if (draft) {
     wrap.appendChild(el("button", { class: "btn primary", type: "button",
@@ -4672,6 +4848,7 @@ function funcapOverview() {
   if (done.length) {
     var last = done[done.length - 1], prev = done.length > 1 ? done[done.length - 2] : null;
     var ls = funcapScores(last), ps = prev ? funcapScores(prev) : null;
+    wrap.appendChild(el("h2", { class: "home-band", text: "Latest, by domain" }));
     var tot = el("div", { class: "fc-total" }, [
       el("span", { class: "fc-total-num", text: funcapFmt(ls.total) }),
       el("span", { class: "fc-total-sub", text: "total · " + prettyY(last.date) +
