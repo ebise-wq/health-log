@@ -944,8 +944,9 @@ input:focus, textarea:focus, button:focus-visible {
 .fc-next.ready { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
 .fc-rev-note { font-size: 13px; color: var(--text); font-style: italic; }
 .fc-trend { margin-bottom: 20px; }
-.fc-chips { display: flex; gap: 4px; margin-bottom: 10px; }
-.fc-chip { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 4px; border-radius: 8px;
-  background: var(--surface); border: 1px solid var(--line); color: var(--dim); font-size: 14px; }
-.fc-chip[aria-pressed="true"] { background: var(--surface-up); border-color: var(--dim); color: var(--text); }
-.fc-trend-title { font-size: 15px; margin-bottom: 4px; }
+.fc-pick-wrap { position: relative; margin-bottom: 8px; }
+.fc-pick-wrap::after { content: "\25BE"; position: absolute; right: 14px; top: 50%;
+  transform: translateY(-50%); color: var(--dim); pointer-events: none; font-size: 14px; }
+.fc-pick { width: 100%; min-height: 46px; padding: 0 36px 0 12px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: 16px;
+  appearance: none; -webkit-appearance: none; }

@@ -2,7 +2,7 @@
    When you change anything here, bump VERSION below AND the cache name at the
    top of sw.js. The version in the corner is how you check a new build loaded. */
 
-var VERSION = "v1.37.0";
+var VERSION = "v1.37.1";
 var STORE_KEY = "sr-daily-log-v1";
 var STORE_VERSION = 3;
 
@@ -4649,7 +4649,7 @@ function funcapReview(r) {
 }
 
 /* The FUNCAP over time: the head of its screen. One line at a time — the
-   total, or one domain picked from the row above — because nine lines on one
+   total, or one domain picked from the list above — because nine lines on one
    small chart is a tangle, and they share the 0-6 scale anyway. Dates are
    spaced by time, not by count, so a two-year gap looks like one. Tap a point
    (or use the arrow keys) for its date and score. */
@@ -4657,27 +4657,19 @@ var fcSeries = "total";
 
 function funcapTrend(done) {
   var box = el("div", { class: "fc-trend" });
-  var chips = el("div", { class: "fc-chips", role: "group", "aria-label": "Which score to show" });
-  var keys = [["total", "Total"]].concat(FUNCAP_DOMAINS.map(function (d) { return [d.key, d.key]; }));
-  var title = el("div", { class: "fc-trend-title" });
+  /* One row: the name of what is shown, which opens the phone's own list of
+     the nine choices. Full names, without nine buttons' worth of space. */
+  var pick = el("select", { class: "fc-pick", "aria-label": "Which score to show" },
+    [el("option", { value: "total", text: "Total" })].concat(FUNCAP_DOMAINS.map(function (d) {
+      return el("option", { value: d.key, text: d.name });
+    })));
+  pick.value = fcSeries;
+  pick.addEventListener("change", function () { fcSeries = pick.value; paint(); });
   var host = el("div");
-  keys.forEach(function (k) {
-    chips.appendChild(el("button", { type: "button", class: "fc-chip", text: k[1],
-      "aria-pressed": fcSeries === k[0] ? "true" : "false",
-      onclick: function () {
-        fcSeries = k[0];
-        Array.prototype.forEach.call(chips.children, function (c, i) {
-          c.setAttribute("aria-pressed", keys[i][0] === fcSeries ? "true" : "false");
-        });
-        paint();
-      }}));
-  });
-  box.appendChild(chips);
-  box.appendChild(title);
+  box.appendChild(el("div", { class: "fc-pick-wrap" }, [pick]));
   box.appendChild(host);
   function paint() {
     var dom = FUNCAP_DOMAINS.filter(function (d) { return d.key === fcSeries; })[0];
-    title.textContent = dom ? dom.key + "  " + dom.name : "Total";
     host.innerHTML = "";
     var pts = done.map(function (r) {
       var s = funcapScores(r);
@@ -4687,7 +4679,7 @@ function funcapTrend(done) {
       host.appendChild(el("div", { class: "hint", text: "No scores for this one yet." }));
       return;
     }
-    host.appendChild(funcapChart(pts, dom ? dom.key + " " + dom.name : "Total"));
+    host.appendChild(funcapChart(pts, dom ? dom.name : "Total"));
   }
   paint();
   return box;

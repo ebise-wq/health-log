@@ -97,7 +97,7 @@ English form, `FUNCAP27-Eng.pdf` on funcap.no. Keep it word for word.
 - It is due two calendar months after the last finished one
   (`FUNCAP_EVERY_MONTHS`). 31 December plus two months is the end of February.
 - The FUNCAP screen opens on a chart of the scores over time. One line at a
-  time: the total, or a domain picked from the A–H row above it. The scale is
+  time: the total, or a domain picked by name from the one-line list above it. The scale is
   fixed at 0–6, and dates are spaced by time, so a long gap looks long. Tap a
   point for its date and score. Under the chart are the latest scores by
   domain, with a tick where the one before sat, then every past one. Tap a
