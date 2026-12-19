@@ -79,8 +79,14 @@ English form, `FUNCAP27-Eng.pdf` on funcap.no. Keep it word for word.
 - Each question is scored 0–6, higher is better (0 "I cannot do this", 6
   "Unproblematic – does not affect other activities").
 - The questions come one at a time, with all seven answers written out in full
-  as buttons, because the answers are long and precise. Tapping one picks it
-  (filled with its colour) and saves it, but stays on the question. Under the
+  as buttons, because the answers are long and precise. Tapping one ticks it
+  (filled with its colour) and saves it, but stays on the question. Tapping it
+  again unticks it. More than one can be ticked when the truth falls between
+  them: the question then scores as their average (2 and 3 make 2.5), which
+  the screen says under the answers. This goes beyond the official scoring,
+  which takes one answer. The ticked set is kept in `multi: { "8": [2, 3] }`
+  and the average in `a`, and the CSV gets a `FUNCAP27 item N answers` row
+  such as `2|3`. Under the
   answers is a comment box for what the number can't say, such as PEM that
   comes later than the scale allows for. **Next** (orange once answered) goes
   to the next unanswered question, **Previous** goes back, and **Skip** leaves
@@ -96,10 +102,13 @@ English form, `FUNCAP27-Eng.pdf` on funcap.no. Keep it word for word.
   once all 27 are answered, and dates the record to that day.
 - It is due two calendar months after the last finished one
   (`FUNCAP_EVERY_MONTHS`). 31 December plus two months is the end of February.
-- The FUNCAP screen opens on a chart of the scores over time. One line at a
-  time: the total, or a domain picked by name from the one-line list above it. The scale is
+- The FUNCAP screen opens on a chart of the scores over time. Up to three
+  lines at once, the total and any domains, chosen by name from a list that
+  folds away into one line per series and doubles as the legend. Three is the
+  cap for the same reason as on the 14 day chart (`SLOTS`), and a line keeps
+  its colour and dash while others are added or removed. The scale is
   fixed at 0–6, and dates are spaced by time, so a long gap looks long. Tap a
-  point for its date and score. Under the chart are the latest scores by
+  point for every chosen score on that date. Under the chart are the latest scores by
   domain, with a tick where the one before sat, then every past one. Tap a
   past one to correct it.
 - **Add earlier scores**, at the foot of the FUNCAP screen, takes results from

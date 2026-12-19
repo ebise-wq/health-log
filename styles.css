@@ -944,9 +944,25 @@ input:focus, textarea:focus, button:focus-visible {
 .fc-next.ready { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
 .fc-rev-note { font-size: 13px; color: var(--text); font-style: italic; }
 .fc-trend { margin-bottom: 20px; }
-.fc-pick-wrap { position: relative; margin-bottom: 8px; }
-.fc-pick-wrap::after { content: "\25BE"; position: absolute; right: 14px; top: 50%;
-  transform: translateY(-50%); color: var(--dim); pointer-events: none; font-size: 14px; }
-.fc-pick { width: 100%; min-height: 46px; padding: 0 36px 0 12px; border-radius: 8px;
-  background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: 16px;
-  appearance: none; -webkit-appearance: none; }
+.fc-pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px;
+  padding: 8px 12px; margin-bottom: 8px; border-radius: 8px; background: var(--surface);
+  border: 1px solid var(--line); color: var(--text); font-size: 15px; text-align: left; }
+.fc-pick-names { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fc-pick-item { display: flex; align-items: center; gap: 8px; }
+.fc-pick-none { color: var(--dim); }
+.fc-pick-arrow { flex: none; color: var(--dim); font-size: 14px; }
+.fc-swatch { flex: none; width: 22px; height: 6px; }
+.fc-pick-list { background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 12px 12px; margin-bottom: 12px; }
+.fc-pick-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px;
+  background: none; border: none; border-bottom: 1px solid var(--line); color: var(--text);
+  font-size: 15px; text-align: left; padding: 0; }
+.fc-pick-row:disabled { color: var(--dim); opacity: 0.6; }
+.fc-check { flex: none; width: 22px; height: 22px; border: 1px solid var(--dim); border-radius: 5px;
+  display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.fc-pick-row.on .fc-check { background: var(--surface-up); border-color: var(--text); }
+.fc-pick-label { flex: 1; min-width: 0; }
+.fc-pick-note { font-size: 13px; color: var(--dim); margin: 10px 0 2px; }
+.fc-pick-list .btn { margin-top: 12px; }
+.fc-scored { font-size: 13px; color: var(--dim); margin: -8px 0 12px; }
+.fc-opt-n.multi { font-size: 13px; }

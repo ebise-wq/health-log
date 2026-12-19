@@ -2,7 +2,7 @@
    When you change anything here, bump VERSION below AND the cache name at the
    top of sw.js. The version in the corner is how you check a new build loaded. */
 
-var VERSION = "v1.37.1";
+var VERSION = "v1.38.0";
 var STORE_KEY = "sr-daily-log-v1";
 var STORE_VERSION = 3;
 
@@ -3225,7 +3225,10 @@ function backupCsv() {
       }
       d.items.forEach(function (it) {
         if (typeof r.a[it[0]] === "number") {
-          rows.push([r.date, "FUNCAP27 item " + it[0] + ": " + it[1], "FUNCAP", r.a[it[0]], ""]);
+          rows.push([r.date, "FUNCAP27 item " + it[0] + ": " + it[1], "FUNCAP", funcapNum(r.a[it[0]]), ""]);
+        }
+        if (r.multi && r.multi[it[0]]) {
+          rows.push([r.date, "FUNCAP27 item " + it[0] + " answers", "FUNCAP", r.multi[it[0]].join("|"), ""]);
         }
         if (r.notes && r.notes[it[0]]) {
           rows.push([r.date, "FUNCAP27 item " + it[0] + " note", "Note", r.notes[it[0]], ""]);
@@ -4374,6 +4377,28 @@ function funcapDraft() {
 function funcapById(id) {
   return (state.funcap || []).filter(function (r) { return r.id === id; })[0] || null;
 }
+/* The answers ticked on one question. One is the usual case and is stored
+   as the plain score; several are kept in r.multi, with their average as the
+   score, so every sum and mean elsewhere goes on working on r.a alone. */
+function funcapPicks(r, num) {
+  if (r.multi && r.multi[num]) return r.multi[num].slice();
+  return typeof r.a[num] === "number" ? [r.a[num]] : [];
+}
+function setFuncapPicks(r, num, picks) {
+  picks.sort(function (x, y) { return x - y; });
+  r.multi = r.multi || {};
+  delete r.multi[num];
+  if (!picks.length) delete r.a[num];
+  else if (picks.length === 1) r.a[num] = picks[0];
+  else {
+    r.a[num] = picks.reduce(function (t, v) { return t + v; }, 0) / picks.length;
+    r.multi[num] = picks;
+  }
+  r.updatedAt = new Date().toISOString();
+}
+/* A score as it reads best: 3, 2.5, 2.33. */
+function funcapNum(v) { return String(Math.round(v * 100) / 100); }
+
 function funcapAnswered(r) {
   return Object.keys(r.a || {}).filter(function (k) { return typeof r.a[k] === "number"; }).length;
 }
@@ -4535,18 +4560,22 @@ function funcapQuestion(r, num) {
   wrap.appendChild(el("div", { class: "fc-ask", text: FUNCAP_QUESTION }));
   wrap.appendChild(el("h2", { class: "fc-item", text: item.text }));
 
-  /* Tapping an answer picks it and stays put, so there is room to add a
-     comment before moving on. Next moves on. */
-  var opts = el("div", { class: "fc-opts", role: "radiogroup", "aria-label": item.text });
+  /* Tapping an answer ticks it, and tapping it again unticks it. More than
+     one can be ticked when the truth falls between them; the question then
+     scores as their average. Nothing moves on by itself, so there is room
+     for a comment. Next moves on. */
+  var opts = el("div", { class: "fc-opts", role: "group", "aria-label": item.text });
   var buttons = [];
   FUNCAP_SCALE.forEach(function (words, n) {
     var numEl = el("span", { class: "fc-opt-n", text: String(n) });
     numEl.style.background = FUNCAP_RAMP[n];
     numEl.style.color = INK[FUNCAP_RAMP[n]];
-    var b = el("button", { class: "fc-opt", type: "button", role: "radio",
+    var b = el("button", { class: "fc-opt", type: "button", role: "checkbox",
       onclick: function () {
-        r.a[num] = n;
-        r.updatedAt = new Date().toISOString();
+        var picks = funcapPicks(r, num);
+        var at = picks.indexOf(n);
+        if (at < 0) picks.push(n); else picks.splice(at, 1);
+        setFuncapPicks(r, num, picks);
         saveNow();
         paint();
       }}, [numEl, el("span", { class: "fc-opt-words", text: words })]);
@@ -4554,6 +4583,8 @@ function funcapQuestion(r, num) {
     opts.appendChild(b);
   });
   wrap.appendChild(opts);
+  var scoredAs = el("div", { class: "fc-scored" });
+  wrap.appendChild(scoredAs);
 
   /* A comment on this question: what the number can't say. */
   var note = el("textarea", { rows: "3", class: "fc-note",
@@ -4581,7 +4612,7 @@ function funcapQuestion(r, num) {
      at a glance; Next lights up once there is one. */
   function paint() {
     buttons.forEach(function (b, n) {
-      var on = r.a[num] === n, fill = FUNCAP_RAMP[n];
+      var on = funcapPicks(r, num).indexOf(n) >= 0, fill = FUNCAP_RAMP[n];
       b.classList.toggle("on", on);
       b.setAttribute("aria-checked", on ? "true" : "false");
       b.style.background = on ? fill : "";
@@ -4589,6 +4620,10 @@ function funcapQuestion(r, num) {
       b.style.color = on ? INK[fill] : "";
     });
     var has = typeof r.a[num] === "number";
+    var picks = funcapPicks(r, num);
+    scoredAs.textContent = picks.length > 1
+      ? "Scored as " + funcapNum(r.a[num]) + ", the average of " + picks.join(" and ")
+      : "Tap a second answer too if it falls between them";
     nextBtn.textContent = r.done ? "All answers" : has ? "Next  \u203a" : "Skip  \u203a";
     nextBtn.classList.toggle("ready", has);
     bar.firstChild.style.width = (100 * funcapAnswered(r) / FUNCAP_COUNT) + "%";
@@ -4613,15 +4648,18 @@ function funcapReview(r) {
     wrap.appendChild(el("h2", { class: "home-band", text: d.key + "  " + d.name }));
     d.items.forEach(function (it) {
       var v = r.a[it[0]], has = typeof v === "number";
-      var badge = el("span", { class: "fc-opt-n", text: has ? String(v) : "–" });
-      if (has) { badge.style.background = FUNCAP_RAMP[v]; badge.style.color = INK[FUNCAP_RAMP[v]]; }
+      var picks = funcapPicks(r, it[0]);
+      var badge = el("span", { class: "fc-opt-n" + (picks.length > 1 ? " multi" : ""),
+        text: has ? funcapNum(v) : "–" });
+      if (has) { badge.style.background = rampAt(FUNCAP_RAMP, v); badge.style.color = INK[FUNCAP_RAMP[Math.round(v)]]; }
       else badge.classList.add("empty");
       wrap.appendChild(el("button", { class: "fc-rev", type: "button",
         onclick: function () { funcapGo(it[0]); } }, [
         badge,
         el("span", { class: "fc-rev-text" }, [
           el("span", { text: it[0] + ". " + it[1] }),
-          el("span", { class: "fc-rev-said", text: has ? FUNCAP_SCALE[v] : "Not answered" }),
+          el("span", { class: "fc-rev-said", text: !has ? "Not answered"
+            : picks.map(function (k) { return (picks.length > 1 ? k + ": " : "") + FUNCAP_SCALE[k]; }).join(" / ") }),
           r.notes && r.notes[it[0]] ? el("span", { class: "fc-rev-note", text: "\u201c" + r.notes[it[0]] + "\u201d" }) : null
         ])
       ]));
@@ -4648,38 +4686,99 @@ function funcapReview(r) {
   return wrap;
 }
 
-/* The FUNCAP over time: the head of its screen. One line at a time — the
-   total, or one domain picked from the list above — because nine lines on one
-   small chart is a tangle, and they share the 0-6 scale anyway. Dates are
-   spaced by time, not by count, so a two-year gap looks like one. Tap a point
-   (or use the arrow keys) for its date and score. */
-var fcSeries = "total";
+/* The FUNCAP over time: the head of its screen. Up to three lines at once —
+   the total and any of the domains — each in one of the three chart slots
+   (colour plus dash), the same cap as the 14 day chart and for the same
+   reason: a fourth colour this muted is not tellable apart under colour
+   filters. A line keeps its slot while others come and go, so its colour
+   never changes under you. Dates are spaced by time, not by count, so a
+   two-year gap looks like one. Tap a point (or use the arrow keys) for the
+   scores on that date. */
+var fcSel = [{ key: "total", slot: 0 }];
+var fcPickOpen = false;
+
+function funcapSeriesName(key) {
+  if (key === "total") return "Total";
+  return FUNCAP_DOMAINS.filter(function (d) { return d.key === key; })[0].name;
+}
+
+function swatchLine(slot) {
+  var ns = "http://www.w3.org/2000/svg";
+  var sw = document.createElementNS(ns, "svg");
+  sw.setAttribute("viewBox", "0 0 20 4");
+  sw.setAttribute("class", "fc-swatch");
+  var ln = document.createElementNS(ns, "line");
+  [["x1", 1], ["y1", 2], ["x2", 19], ["y2", 2], ["stroke", SLOTS[slot].colour], ["stroke-width", 2.4],
+   ["stroke-dasharray", SLOTS[slot].dash], ["stroke-linecap", "round"]].forEach(function (a) { ln.setAttribute(a[0], a[1]); });
+  sw.appendChild(ln);
+  return sw;
+}
 
 function funcapTrend(done) {
   var box = el("div", { class: "fc-trend" });
-  /* One row: the name of what is shown, which opens the phone's own list of
-     the nine choices. Full names, without nine buttons' worth of space. */
-  var pick = el("select", { class: "fc-pick", "aria-label": "Which score to show" },
-    [el("option", { value: "total", text: "Total" })].concat(FUNCAP_DOMAINS.map(function (d) {
-      return el("option", { value: d.key, text: d.name });
-    })));
-  pick.value = fcSeries;
-  pick.addEventListener("change", function () { fcSeries = pick.value; paint(); });
-  var host = el("div");
-  box.appendChild(el("div", { class: "fc-pick-wrap" }, [pick]));
-  box.appendChild(host);
+  var keys = ["total"].concat(FUNCAP_DOMAINS.map(function (d) { return d.key; }));
+
   function paint() {
-    var dom = FUNCAP_DOMAINS.filter(function (d) { return d.key === fcSeries; })[0];
-    host.innerHTML = "";
-    var pts = done.map(function (r) {
-      var s = funcapScores(r);
-      return { date: r.date, value: dom ? s.domains[dom.key] : s.total, imported: !!r.imported };
-    }).filter(function (p) { return p.value !== null && p.value !== undefined; });
-    if (!pts.length) {
-      host.appendChild(el("div", { class: "hint", text: "No scores for this one yet." }));
+    box.innerHTML = "";
+    /* Closed, the picker is one row and doubles as the legend. */
+    var head = el("button", { class: "fc-pick", type: "button", "aria-expanded": fcPickOpen ? "true" : "false",
+      onclick: function () { fcPickOpen = !fcPickOpen; paint(); } });
+    var names = el("span", { class: "fc-pick-names" });
+    fcSel.forEach(function (s) {
+      var item = el("span", { class: "fc-pick-item" }, [el("span", { text: funcapSeriesName(s.key) })]);
+      item.insertBefore(swatchLine(s.slot), item.firstChild);
+      names.appendChild(item);
+    });
+    if (!fcSel.length) names.appendChild(el("span", { class: "fc-pick-none", text: "Choose what to show" }));
+    head.appendChild(names);
+    head.appendChild(el("span", { class: "fc-pick-arrow", text: fcPickOpen ? "\u25B4" : "\u25BE" }));
+    box.appendChild(head);
+
+    if (fcPickOpen) {
+      var list = el("div", { class: "fc-pick-list" });
+      var full = fcSel.length >= SLOTS.length;
+      keys.forEach(function (k) {
+        var cur = fcSel.filter(function (s) { return s.key === k; })[0];
+        var row = el("button", { class: "fc-pick-row" + (cur ? " on" : ""), type: "button",
+          role: "checkbox", "aria-checked": cur ? "true" : "false",
+          disabled: !cur && full ? "" : null,
+          onclick: function () {
+            if (cur) fcSel = fcSel.filter(function (s) { return s.key !== k; });
+            else {
+              var used = fcSel.map(function (s) { return s.slot; });
+              var slot = [0, 1, 2].filter(function (i) { return used.indexOf(i) < 0; })[0];
+              fcSel.push({ key: k, slot: slot });
+            }
+            paint();
+          }}, [
+          el("span", { class: "fc-check", text: cur ? "\u2713" : "" }),
+          el("span", { class: "fc-pick-label", text: funcapSeriesName(k) })
+        ]);
+        if (!cur && full) row.disabled = true; else row.removeAttribute("disabled");
+        if (cur) row.appendChild(swatchLine(cur.slot));
+        list.appendChild(row);
+      });
+      if (full) list.appendChild(el("div", { class: "fc-pick-note", text: "Three at a time. Untick one to swap it." }));
+      list.appendChild(el("button", { class: "btn raised wide", type: "button", text: "Done",
+        onclick: function () { fcPickOpen = false; paint(); } }));
+      box.appendChild(list);
+    }
+
+    var series = fcSel.map(function (s) {
+      var dom = s.key === "total" ? null : s.key;
+      return {
+        name: funcapSeriesName(s.key), slot: s.slot,
+        points: done.map(function (r) {
+          var sc = funcapScores(r);
+          return { date: r.date, value: dom ? sc.domains[dom] : sc.total, imported: !!r.imported };
+        }).filter(function (p) { return p.value !== null && p.value !== undefined; })
+      };
+    }).filter(function (s) { return s.points.length; });
+    if (!series.length) {
+      box.appendChild(el("div", { class: "hint", text: fcSel.length ? "No scores for these yet." : "Nothing chosen." }));
       return;
     }
-    host.appendChild(funcapChart(pts, dom ? dom.name : "Total"));
+    box.appendChild(funcapChart(series));
   }
   paint();
   return box;
@@ -4690,15 +4789,16 @@ function dayNum(d) {
   return Date.UTC(p[0], p[1] - 1, p[2]) / 86400000;
 }
 
-function funcapChart(points, name) {
+function funcapChart(series) {
   var W = 320, H = 196, padL = 24, padR = 14, topY = 12, plotH = 146;
   var plotW = W - padL - padR, axisY = topY + plotH + 18;
-  var colour = SERIES_DETAIL.pem;
-  var n = points.length;
-  var t0 = dayNum(points[0].date), t1 = dayNum(points[n - 1].date);
-  var x = function (i) {
-    return n === 1 ? padL + plotW / 2 : padL + plotW * (dayNum(points[i].date) - t0) / (t1 - t0);
-  };
+  /* Every date any line has, in order: the crosshair steps through these. */
+  var dates = [];
+  series.forEach(function (s) { s.points.forEach(function (p) { if (dates.indexOf(p.date) < 0) dates.push(p.date); }); });
+  dates.sort();
+  var n = dates.length;
+  var t0 = dayNum(dates[0]), t1 = dayNum(dates[n - 1]);
+  var xd = function (d) { return n === 1 ? padL + plotW / 2 : padL + plotW * (dayNum(d) - t0) / (t1 - t0); };
   var y = function (v) { return topY + plotH * (1 - v / 6); };
   var ns = "http://www.w3.org/2000/svg";
   var svg = document.createElementNS(ns, "svg");
@@ -4706,7 +4806,8 @@ function funcapChart(points, name) {
   svg.setAttribute("class", "chart");
   svg.setAttribute("tabindex", "0");
   svg.setAttribute("role", "group");
-  svg.setAttribute("aria-label", "FUNCAP " + name + " over time. Arrow keys move between results.");
+  svg.setAttribute("aria-label", "FUNCAP over time: " + series.map(function (s) { return s.name; }).join(", ") +
+    ". Arrow keys move between results.");
   function node(tag, attrs, text) {
     var e = document.createElementNS(ns, tag);
     Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
@@ -4724,40 +4825,53 @@ function funcapChart(points, name) {
   /* Dates: the first and the last, and each new year in between where it
      does not crowd its neighbours. */
   var labelled = [];
-  points.forEach(function (p, i) {
-    var first = i === 0, last = i === n - 1;
-    var newYear = i > 0 && p.date.slice(0, 4) !== points[i - 1].date.slice(0, 4);
-    if (!(first || last || newYear)) return;
-    var xi = x(i);
-    if (!last && labelled.some(function (lx) { return Math.abs(lx - xi) < 62; })) return;
-    if (last) labelled = labelled.filter(function (lx) { return Math.abs(lx - xi) >= 62; });
-    labelled.push(xi);
+  dates.forEach(function (d, i) {
+    var last = i === n - 1;
+    var newYear = i > 0 && d.slice(0, 4) !== dates[i - 1].slice(0, 4);
+    if (!(i === 0 || last || newYear)) return;
+    var xi = xd(d);
+    if (!last && labelled.some(function (q) { return Math.abs(q.x - xi) < 62; })) return;
+    if (last) labelled = labelled.filter(function (q) { return Math.abs(q.x - xi) >= 62; });
+    labelled.push({ x: xi, i: i });
   });
-  points.forEach(function (p, i) {
-    if (labelled.indexOf(x(i)) < 0) return;
-    var parts = p.date.split("-").map(Number);
-    var anchor = n > 1 && i === 0 ? "start" : n > 1 && i === n - 1 ? "end" : "middle";
-    svg.appendChild(node("text", { x: x(i), y: axisY, "text-anchor": anchor, "font-size": 11,
-      fill: i === n - 1 ? "#C6CED6" : "#77828E" }, MONTH_NAMES[parts[1] - 1] + " " + parts[0]));
+  labelled.forEach(function (q) {
+    var parts = dates[q.i].split("-").map(Number);
+    var anchor = n > 1 && q.i === 0 ? "start" : n > 1 && q.i === n - 1 ? "end" : "middle";
+    svg.appendChild(node("text", { x: q.x, y: axisY, "text-anchor": anchor, "font-size": 11,
+      fill: q.i === n - 1 ? "#C6CED6" : "#77828E" }, MONTH_NAMES[parts[1] - 1] + " " + parts[0]));
   });
 
-  if (n > 1) {
-    svg.appendChild(node("path", { d: "M" + points.map(function (p, i) { return x(i) + " " + y(p.value); }).join("L"),
-      fill: "none", stroke: colour, "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
-  }
-  points.forEach(function (p, i) {
-    svg.appendChild(node("circle", { cx: x(i), cy: y(p.value), r: 4.5, fill: colour,
-      stroke: "#0F1216", "stroke-width": 2 }));
+  series.forEach(function (s) {
+    var col = SLOTS[s.slot].colour;
+    if (s.points.length > 1) {
+      svg.appendChild(node("path", { d: "M" + s.points.map(function (p) { return xd(p.date) + " " + y(p.value); }).join("L"),
+        fill: "none", stroke: col, "stroke-width": 2, "stroke-dasharray": SLOTS[s.slot].dash,
+        "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    }
   });
-  /* The latest gets its number, the one label on the line. */
-  var lastX = x(n - 1), lastY = y(points[n - 1].value);
-  svg.appendChild(node("text", { x: lastX, y: lastY < topY + 20 ? lastY + 21 : lastY - 10,
-    "text-anchor": n > 1 ? "end" : "middle", "font-size": 13, "font-weight": 700, fill: "#C6CED6" },
-    points[n - 1].value.toFixed(1)));
+  series.forEach(function (s) {
+    s.points.forEach(function (p) {
+      svg.appendChild(node("circle", { cx: xd(p.date), cy: y(p.value), r: 4.5, fill: SLOTS[s.slot].colour,
+        stroke: "#0F1216", "stroke-width": 2 }));
+    });
+  });
+  /* With one line, its latest gets its number. With more, the numbers would
+     pile up on each other; the readout gives them instead. */
+  if (series.length === 1) {
+    var pts = series[0].points, lp = pts[pts.length - 1];
+    var lx = xd(lp.date), ly = y(lp.value);
+    svg.appendChild(node("text", { x: lx, y: ly < topY + 20 ? ly + 21 : ly - 10,
+      "text-anchor": n > 1 ? "end" : "middle", "font-size": 13, "font-weight": 700, fill: "#C6CED6" },
+      lp.value.toFixed(1)));
+  }
 
   var hair = node("line", { y1: topY - 4, y2: topY + plotH + 3, stroke: "#C6CED6", "stroke-width": 0.8, visibility: "hidden" });
-  var ring = node("circle", { r: 6.5, fill: "none", stroke: "#C6CED6", "stroke-width": 1.3, visibility: "hidden" });
-  svg.appendChild(hair); svg.appendChild(ring);
+  svg.appendChild(hair);
+  var rings = series.map(function () {
+    var r = node("circle", { r: 6.5, fill: "none", stroke: "#C6CED6", "stroke-width": 1.3, visibility: "hidden" });
+    svg.appendChild(r);
+    return r;
+  });
 
   var wrap = el("div", { class: "dc" });
   var tip = el("div", { class: "dc-tip", style: { display: "none" } });
@@ -4767,18 +4881,28 @@ function funcapChart(points, name) {
   var shown = null, pinned = false;
   function show(i) {
     shown = i;
-    var p = points[i];
-    hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.setAttribute("visibility", "visible");
-    ring.setAttribute("cx", x(i)); ring.setAttribute("cy", y(p.value)); ring.setAttribute("visibility", "visible");
+    var d = dates[i], X = xd(d);
+    hair.setAttribute("x1", X); hair.setAttribute("x2", X); hair.setAttribute("visibility", "visible");
     tip.innerHTML = "";
-    tip.appendChild(el("div", { class: "dc-date", text: pretty(p.date) + " " + p.date.slice(0, 4) +
-      (p.imported ? " \u00b7 added" : "") }));
-    var key = el("span", { class: "dc-key" });
-    key.style.background = colour;
-    tip.appendChild(el("div", { class: "dc-row" }, [key,
-      el("span", { class: "dc-val", text: p.value.toFixed(1) }), el("span", { class: "dc-lab", text: name })]));
+    var imported = false;
+    var rowsEls = [];
+    series.forEach(function (s, si) {
+      var p = s.points.filter(function (q) { return q.date === d; })[0];
+      if (p && p.imported) imported = true;
+      if (p) {
+        rings[si].setAttribute("cx", X); rings[si].setAttribute("cy", y(p.value));
+        rings[si].setAttribute("visibility", "visible");
+      } else rings[si].setAttribute("visibility", "hidden");
+      var key = el("span", { class: "dc-key" });
+      key.style.background = SLOTS[s.slot].colour;
+      rowsEls.push(el("div", { class: "dc-row" }, [key,
+        el("span", { class: "dc-val", text: p ? p.value.toFixed(1) : "\u2013" }),
+        el("span", { class: "dc-lab", text: s.name })]));
+    });
+    tip.appendChild(el("div", { class: "dc-date", text: pretty(d) + " " + d.slice(0, 4) + (imported ? " \u00b7 added" : "") }));
+    rowsEls.forEach(function (r) { tip.appendChild(r); });
     tip.style.display = "";
-    var w = wrap.clientWidth, px = (x(i) / W) * w;
+    var w = wrap.clientWidth, px = (X / W) * w;
     tip.style.left = ""; tip.style.right = "";
     if (px > w / 2) tip.style.right = Math.max(0, w - px + 10) + "px";
     else tip.style.left = Math.min(w - 40, px + 10) + "px";
@@ -4787,12 +4911,12 @@ function funcapChart(points, name) {
     shown = null; pinned = false;
     tip.style.display = "none";
     hair.setAttribute("visibility", "hidden");
-    ring.setAttribute("visibility", "hidden");
+    rings.forEach(function (r) { r.setAttribute("visibility", "hidden"); });
   }
   function nearest(ev) {
     var r = svg.getBoundingClientRect();
     var vx = (ev.clientX - r.left) / r.width * W, best = 0;
-    points.forEach(function (p, i) { if (Math.abs(x(i) - vx) < Math.abs(x(best) - vx)) best = i; });
+    dates.forEach(function (d, i) { if (Math.abs(xd(d) - vx) < Math.abs(xd(dates[best]) - vx)) best = i; });
     return best;
   }
   svg.addEventListener("pointerdown", function () { svg.classList.add("by-pointer"); });
