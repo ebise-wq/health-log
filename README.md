@@ -79,9 +79,13 @@ English form, `FUNCAP27-Eng.pdf` on funcap.no. Keep it word for word.
 - Each question is scored 0–6, higher is better (0 "I cannot do this", 6
   "Unproblematic – does not affect other activities").
 - The questions come one at a time, with all seven answers written out in full
-  as buttons, because the answers are long and precise. Tap one and it saves
-  and moves to the next unanswered question. **Previous** goes back, and the
-  answer you picked is filled with its colour. **Skip** leaves one for later.
+  as buttons, because the answers are long and precise. Tapping one picks it
+  (filled with its colour) and saves it, but stays on the question. Under the
+  answers is a comment box for what the number can't say, such as PEM that
+  comes later than the scale allows for. **Next** (orange once answered) goes
+  to the next unanswered question, **Previous** goes back, and **Skip** leaves
+  one for later. Comments are stored per question as `notes: { "8": "..." }`,
+  show in the list of answers, and go into the CSV as `FUNCAP27 item N note`.
 - A new one starts on the authors' instructions. After the last question comes
   a list of every answer; tap a row to change it. A finished one opens on that
   list.

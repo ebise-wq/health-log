@@ -2,7 +2,7 @@
    When you change anything here, bump VERSION below AND the cache name at the
    top of sw.js. The version in the corner is how you check a new build loaded. */
 
-var VERSION = "v1.35.0";
+var VERSION = "v1.36.0";
 var STORE_KEY = "sr-daily-log-v1";
 var STORE_VERSION = 3;
 
@@ -3227,6 +3227,9 @@ function backupCsv() {
         if (typeof r.a[it[0]] === "number") {
           rows.push([r.date, "FUNCAP27 item " + it[0] + ": " + it[1], "FUNCAP", r.a[it[0]], ""]);
         }
+        if (r.notes && r.notes[it[0]]) {
+          rows.push([r.date, "FUNCAP27 item " + it[0] + " note", "Note", r.notes[it[0]], ""]);
+        }
       });
     });
   });
@@ -4532,35 +4535,65 @@ function funcapQuestion(r, num) {
   wrap.appendChild(el("div", { class: "fc-ask", text: FUNCAP_QUESTION }));
   wrap.appendChild(el("h2", { class: "fc-item", text: item.text }));
 
+  /* Tapping an answer picks it and stays put, so there is room to add a
+     comment before moving on. Next moves on. */
   var opts = el("div", { class: "fc-opts", role: "radiogroup", "aria-label": item.text });
+  var buttons = [];
   FUNCAP_SCALE.forEach(function (words, n) {
-    var on = r.a[num] === n;
-    var fill = FUNCAP_RAMP[n];
     var numEl = el("span", { class: "fc-opt-n", text: String(n) });
-    numEl.style.background = fill;
-    numEl.style.color = INK[fill];
-    var b = el("button", { class: "fc-opt" + (on ? " on" : ""), type: "button", role: "radio",
-      "aria-checked": on ? "true" : "false",
+    numEl.style.background = FUNCAP_RAMP[n];
+    numEl.style.color = INK[FUNCAP_RAMP[n]];
+    var b = el("button", { class: "fc-opt", type: "button", role: "radio",
       onclick: function () {
         r.a[num] = n;
         r.updatedAt = new Date().toISOString();
         saveNow();
-        funcapGo(r.done ? FUNCAP_REVIEW : funcapNextGap(r, num));
+        paint();
       }}, [numEl, el("span", { class: "fc-opt-words", text: words })]);
-    /* The picked answer is filled with its colour, the whole row, so it
-       reads at a glance when you come back to a question. */
-    if (on) { b.style.background = fill; b.style.borderColor = fill; b.style.color = INK[fill]; }
+    buttons.push(b);
     opts.appendChild(b);
   });
   wrap.appendChild(opts);
 
-  wrap.appendChild(el("div", { class: "pair fc-nav" }, [
-    el("button", { class: "btn raised", type: "button", text: "‹  Previous",
-      onclick: function () { if (num > 1) funcapGo(num - 1); } }),
-    el("button", { class: "btn raised", type: "button",
-      text: num === FUNCAP_COUNT || r.done ? "All answers" : typeof r.a[num] === "number" ? "Next  ›" : "Skip  ›",
-      onclick: function () { funcapGo(num < FUNCAP_COUNT && !r.done ? num + 1 : FUNCAP_REVIEW); } })
-  ]));
+  /* A comment on this question: what the number can't say. */
+  var note = el("textarea", { rows: "3", class: "fc-note",
+    placeholder: "Comment (optional)", "aria-label": "Comment on question " + num });
+  note.value = (r.notes && r.notes[num]) || "";
+  note.addEventListener("input", function () {
+    r.notes = r.notes || {};
+    if (note.value.trim()) r.notes[num] = note.value; else delete r.notes[num];
+    r.updatedAt = new Date().toISOString();
+    saveSoon();
+  });
+  wrap.appendChild(note);
+
+  var prevBtn = el("button", { class: "btn raised", type: "button", text: "\u2039  Previous",
+    onclick: function () { if (num > 1) funcapGo(num - 1); } });
+  var nextBtn = el("button", { class: "btn raised fc-next", type: "button",
+    onclick: function () {
+      if (r.done) return funcapGo(FUNCAP_REVIEW);
+      if (typeof r.a[num] === "number") return funcapGo(funcapNextGap(r, num));
+      funcapGo(num < FUNCAP_COUNT ? num + 1 : FUNCAP_REVIEW);
+    }});
+  wrap.appendChild(el("div", { class: "pair fc-nav" }, [prevBtn, nextBtn]));
+
+  /* The picked answer is filled with its colour, the whole row, so it reads
+     at a glance; Next lights up once there is one. */
+  function paint() {
+    buttons.forEach(function (b, n) {
+      var on = r.a[num] === n, fill = FUNCAP_RAMP[n];
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+      b.style.background = on ? fill : "";
+      b.style.borderColor = on ? fill : "";
+      b.style.color = on ? INK[fill] : "";
+    });
+    var has = typeof r.a[num] === "number";
+    nextBtn.textContent = r.done ? "All answers" : has ? "Next  \u203a" : "Skip  \u203a";
+    nextBtn.classList.toggle("ready", has);
+    bar.firstChild.style.width = (100 * funcapAnswered(r) / FUNCAP_COUNT) + "%";
+  }
+  paint();
   if (num === 1) wrap.querySelector(".fc-nav .btn").disabled = true;
   return wrap;
 }
@@ -4588,7 +4621,8 @@ function funcapReview(r) {
         badge,
         el("span", { class: "fc-rev-text" }, [
           el("span", { text: it[0] + ". " + it[1] }),
-          el("span", { class: "fc-rev-said", text: has ? FUNCAP_SCALE[v] : "Not answered" })
+          el("span", { class: "fc-rev-said", text: has ? FUNCAP_SCALE[v] : "Not answered" }),
+          r.notes && r.notes[it[0]] ? el("span", { class: "fc-rev-note", text: "\u201c" + r.notes[it[0]] + "\u201d" }) : null
         ])
       ]));
     });

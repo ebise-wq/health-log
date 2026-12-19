@@ -940,3 +940,6 @@ input:focus, textarea:focus, button:focus-visible {
 .fc-field > span { flex: 1; min-width: 0; }
 .fc-field input[type="date"] { flex: none; width: auto; min-height: 46px; padding: 0 10px; }
 .fc-num { flex: none; width: 76px !important; min-height: 46px; text-align: center; font-size: 16px; }
+.fc-note { min-height: 70px; padding: 10px; font-size: 15px; margin-bottom: 14px; resize: vertical; }
+.fc-next.ready { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
+.fc-rev-note { font-size: 13px; color: var(--text); font-style: italic; }
